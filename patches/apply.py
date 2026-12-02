@@ -57,6 +57,20 @@ replace_once(
 )
 replace_once(
     settings,
+    '''    let OptKind::Choice(items) = o.kind else { return 0 };
+    let value = env(o.env)''',
+    '''    let OptKind::Choice(items) = o.kind else { return 0 };
+    if key == "fps"
+        && cfg!(target_os = "android")
+        && ultra_performance()
+        && env("RUSTUDIO_PERF_FPS").is_none()
+    {
+        return items.iter().position(|(id, _)| *id == "unlimited").unwrap_or(0);
+    }
+    let value = env(o.env)''',
+)
+replace_once(
+    settings,
     '!matches!(key, "project_any_path" | "builtin_plugins")',
     '!matches!(key, "project_any_path" | "builtin_plugins" | "ultra_performance")',
 )
