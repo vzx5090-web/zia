@@ -65,7 +65,7 @@ jobs:
             upstream/target/x/release/android/arm64/cargo
           key: rustudio-ultra-performance-${{ runner.os }}-${{ hashFiles('custom/patches/**', 'upstream/Cargo.lock', 'upstream/Cargo.toml') }}
           restore-keys: |
-            rustudio-ai-arm64-${{ runner.os }}-
+            rustudio-ultra-performance-${{ runner.os }}-
 
       - name: Install pinned xbuild
         run: |
@@ -95,13 +95,13 @@ jobs:
           test -s "$apk"
           mkdir -p ../custom/dist
           cp "$apk" ../custom/dist/Rustudio-Ultra-Performance-arm64.apk
-          sha256sum ../custom/dist/Rustudio-AI-arm64.apk | tee ../custom/dist/SHA256SUMS.txt
+          sha256sum ../custom/dist/Rustudio-Ultra-Performance-arm64.apk | tee ../custom/dist/SHA256SUMS.txt
           ls -lh ../custom/dist/
 
       - name: Verify APK package and contents
         run: |
           set -euo pipefail
-          apk="custom/dist/Rustudio-AI-arm64.apk"
+          apk="custom/dist/Rustudio-Ultra-Performance-arm64.apk"
           test -s "$apk"
           unzip -l "$apk" | grep -q "lib/arm64-v8a/librustudio_android.so"
           unzip -l "$apk" | grep -q "assets/api-dump.json"
@@ -112,7 +112,7 @@ jobs:
         with:
           name: Rustudio-Ultra-Performance-APK
           path: |
-            custom/dist/Rustudio-AI-arm64.apk
+            custom/dist/Rustudio-Ultra-Performance-arm64.apk
             custom/dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -125,7 +125,7 @@ jobs:
           set -euo pipefail
           tag="rustudio-ultra-performance-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" \
-            "custom/dist/Rustudio-AI-arm64.apk#Rustudio Ultra Performance arm64 APK" \
+            "custom/dist/Rustudio-Ultra-Performance-arm64.apk#Rustudio Ultra Performance arm64 APK" \
             "custom/dist/SHA256SUMS.txt#SHA256 checksum" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Rustudio Ultra Performance build ${GITHUB_RUN_NUMBER}" \
