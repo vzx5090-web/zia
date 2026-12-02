@@ -1,0 +1,122 @@
+name: Build Rustudio AI APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rustudio-ai-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-arm64:
+    name: Build Android arm64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout AI patch repository
+        uses: actions/checkout@v4
+        with:
+          path: custom
+
+      - name: Checkout matching Rustudio Android source
+        uses: actions/checkout@v4
+        with:
+          repository: TouseefX/rustudio-android
+          ref: main
+          path: upstream
+
+      - name: Apply integrated AI agent and Android improvements
+        run: python3 custom/patches/apply.py upstream
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-33"
+
+      - name: Install Rust Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm pkg-config libasound2-dev zstd
+
+      - name: Cache Cargo and xbuild
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/x
+            ~/.cache/x
+            upstream/target/x/release/android/arm64/cargo
+          key: rustudio-ai-arm64-${{ runner.os }}-${{ hashFiles('custom/patches/**', 'upstream/Cargo.lock', 'upstream/Cargo.toml') }}
+          restore-keys: |
+            rustudio-ai-arm64-${{ runner.os }}-
+
+      - name: Install pinned xbuild
+        run: |
+          if ! command -v x >/dev/null 2>&1; then
+            cargo install --git https://github.com/rust-mobile/xbuild --rev e67b501cbe0e9ca5436c223aa7ec0fe5e27544d1 xbuild
+          fi
+
+      - name: Check build environment
+        working-directory: upstream
+        run: x doctor
+
+      - name: Fetch Vulkan drivers for Android GPUs
+        working-directory: upstream
+        run: bash tools/android/fetch-turnip.sh
+
+      - name: Build signed release APK
+        working-directory: upstream
+        env:
+          SIGNING_PEM: ${{ secrets.ANDROID_SIGNING_PEM }}
+          CARGO_PROFILE_RELEASE_LTO: thin
+        run: |
+          set -euo pipefail
+          if [ -n "${SIGNING_PEM:-}" ]; then
+            export X_PEM="$SIGNING_PEM"
+            echo "Using repository-provided Android signing key"
+          else
+            echo "No ANDROID_SIGNING_PEM secret: xbuild will use its built-in debug signing key"
+          fi
+          x build -p rustudio-android --platform android --arch arm64 --format apk --release
+          apk="target/x/release/android/rustudio-android.apk"
+          test -s "$apk"
+          mkdir -p ../custom/dist
+          cp "$apk" ../custom/dist/Rustudio-AI-arm64.apk
+          sha256sum ../custom/dist/Rustudio-AI-arm64.apk | tee ../custom/dist/SHA256SUMS.txt
+          ls -lh ../custom/dist/
+
+      - name: Verify APK package and contents
+        run: |
+          set -euo pipefail
+          apk="custom/dist/Rustudio-AI-arm64.apk"
+          test -s "$apk"
+          unzip -l "$apk" | grep -q "lib/arm64-v8a/librustudio_android.so"
+          unzip -l "$apk" | grep -q "assets/api-dump.json"
+          echo "APK archive checks passed"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rustudio-AI-arm64-APK
+          path: |
+            custom/dist/Rustudio-AI-arm64.apk
+            custom/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
