@@ -183,4 +183,92 @@ android = android[:start] + new_block + android[end:]
 write("src/android/mod.rs", android)
 
 
+# Keep the heavy 3D renderer out of the idle Start Page. Build it on demand
+# when the first place becomes visible, with the same GPU caps and quality path.
+game = read("crates/rustudio-player/src/game.rs")
+eager = """        let renderer = render_state.as_ref().map(|rs| {
+            rustudio_render::gpu_health::watch(&rs.adapter, &rs.device);
+            // Weak-GPU mode and the renderer's binding set (gpu_caps.rs),
+            // before automatic_quality below takes its first level.
+            let caps = rustudio_render::gpu_caps::GpuCaps::of_adapter(&rs.adapter, &rs.device);
+            rustudio_core::rustudio_settings::set_weak_gpu(rustudio_render::gpu_caps::decide_lowend(&caps));
+            // The driver's pipeline cache from the last run, before the
+            // first pipelines are made (pipeline_cache.rs).
+            rustudio_render::pipeline_cache::init(&rs.device, &rs.adapter.get_info(), rustudio_core::assets::cache_dir());
+            let t0 = std::time::Instant::now();
+            let r = Renderer::with_caps(&rs.device, &rs.queue, &caps);
+            // (a phone shows black until the first frame: logcat
+            // `RustStdoutStderr` tells how long the renderer took of it)
+            if cfg!(target_os = "android") || std::env::var_os("RUSTUDIO_STARTUP_TRACE").is_some() {
+                eprintln!("[startup] renderer built in {} ms", t0.elapsed().as_millis());
+            }
+            r
+        });"""
+if eager not in game:
+    raise SystemExit("Game::new eager renderer block did not match")
+game = game.replace(eager, "        let renderer = None;", 1)
+needle = "\n}\n\nfn timestamp()"
+method = """
+    /// Builds the 3D renderer only when a project is shown. On Android the
+    /// Start Page has no 3D scene, so keeping these pipelines and GPU caches
+    /// alive during the idle home screen only wastes memory and frame time.
+    pub fn ensure_renderer(&mut self) {
+        if self.renderer.is_some() {
+            return;
+        }
+        let renderer = {
+            let Some(rs) = self.render_state.as_ref() else {
+                return;
+            };
+            rustudio_render::gpu_health::watch(&rs.adapter, &rs.device);
+            let caps = rustudio_render::gpu_caps::GpuCaps::of_adapter(&rs.adapter, &rs.device);
+            rustudio_core::rustudio_settings::set_weak_gpu(rustudio_render::gpu_caps::decide_lowend(&caps));
+            rustudio_render::pipeline_cache::init(&rs.device, &rs.adapter.get_info(), rustudio_core::assets::cache_dir());
+            let t0 = std::time::Instant::now();
+            let renderer = Renderer::with_caps(&rs.device, &rs.queue, &caps);
+            if cfg!(target_os = "android") || std::env::var_os("RUSTUDIO_STARTUP_TRACE").is_some() {
+                eprintln!("[startup] renderer built in {} ms", t0.elapsed().as_millis());
+            }
+            renderer
+        };
+        self.renderer = Some(renderer);
+    }
+
+    /// Releases renderer-owned GPU resources while the editor returns to
+    /// the Start Page. The wgpu device stays alive for the app UI.
+    pub fn release_renderer(&mut self) {
+        self.renderer = None;
+    }
+"""
+if(!game.includes(needle)) throw new Error("Game impl closing marker did not match");
+game=game.replace(needle,"\n"+method+"}\n\nfn timestamp()",1);
+write("crates/rustudio-player/src/game.rs",game);
+
+# The lack of an initialized renderer is now intentional on the Start Page.
+replace_once(
+    "src/app.rs",
+    "if ed.game.renderer.is_none() && !ed.harness.run.no_render {",
+    "if ed.game.render_state.is_none() && !ed.harness.run.no_render {",
+)
+# The start page returns early. Ensure the renderer only after it is no longer
+# active, before any project viewport code runs.
+replace_once(
+    "src/app.rs",
+    '        self.watchdog.stage("scene synchronization", "dock UI and GPU viewport preparation");',
+    """        if !ed.harness.run.no_render {
+            ed.game.ensure_renderer();
+        }
+        self.watchdog.stage("scene synchronization", "dock UI and GPU viewport preparation");""",
+)
+# Closing a place frees the renderer immediately rather than retaining the
+# project's GPU caches behind the home screen.
+replace_once(
+    "src/start_page.rs",
+    """    pub fn show_start_page(&mut self) {
+        self.start.visible = true;""",
+    """    pub fn show_start_page(&mut self) {
+        self.game.release_renderer();
+        self.start.visible = true;""",
+)
+
 print("Rustudio AI patch applied.")
