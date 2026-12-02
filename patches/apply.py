@@ -68,7 +68,7 @@ replace_once(
         #[cfg(target_os = "android")]
         {
             self.settings.port = settings::DEFAULT_PORT;
-            self.settings.require_token = false; // Bound to 127.0.0.1 only.
+            self.settings.require_token = true; // Keep the generated bearer token enabled.
             self.settings.groups.read = true;
             self.settings.groups.edit = true;
             self.settings.groups.play = true;
