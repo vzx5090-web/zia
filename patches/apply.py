@@ -168,7 +168,7 @@ old = """    if jni::network_available().unwrap_or(true) {
                     return;
                 }
             }
-            log::warn!("network did not return during the Studio content wait");
+            log::warn!("no network for half an hour: Studio content download left to the next launch");
         });
     }"""
 new = """    let studio_content_network = jni::network_available().unwrap_or(true);
