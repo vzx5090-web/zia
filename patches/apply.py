@@ -245,6 +245,16 @@ if needle not in game:
 game=game.replace(needle,"\n"+method+"}\n\nfn timestamp()",1);
 write("crates/rustudio-player/src/game.rs",game);
 
+# The standalone player has no idle Start Page: keep its renderer eager.
+replace_once(
+    "crates/rustudio-player/src/player_app.rs",
+    "        let mut game = Game::new(rs);",
+    """        let mut game = Game::new(rs);
+        if !run.no_render {
+            game.ensure_renderer();
+        }""",
+)
+
 # The lack of an initialized renderer is now intentional on the Start Page.
 replace_once(
     "src/app.rs",
