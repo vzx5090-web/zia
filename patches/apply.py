@@ -79,7 +79,7 @@ replace_once(
     match env {
         Some(v) => {
             let v = v.trim();
-            !(v.is_empty() || v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off"))
+            !(v.is_empty() || v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("no"))
         }
         None => saved.and_then(Value::as_bool).unwrap_or(false),
     }
