@@ -66,7 +66,7 @@ replace_once(
     '''pub fn fps_limit() -> Option<f32> {
     // On Android, no editor-side cap lets the display run at its actual
     // supported refresh rate instead of the normal 60 FPS phone default.
-    if cfg!(target_os = "android") && ultra_performance() {
+    if cfg!(target_os = "android") && ultra_performance() && env("RUSTUDIO_PERF_FPS").is_none() {
         return None;
     }
 ''',
