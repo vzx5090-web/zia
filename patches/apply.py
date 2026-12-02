@@ -155,26 +155,14 @@ replace_once(
 # downloads in the background and is available normally once the editor is
 # opened, but no longer competes with the first home-screen frames.
 android = read("src/android/mod.rs")
-old = """    if jni::network_available().unwrap_or(true) {
-        rustudio_core::studio_content::spawn_background_install_if_missing();
-    } else {
-        log::warn!("no network yet: Studio content download waits for one");
-        let _ = std::thread::Builder::new().name("studio-content-wait".into()).spawn(|| {
-            for _ in 0..180 {
-                std::thread::sleep(std::time::Duration::from_secs(10));
-                if jni::network_available().unwrap_or(true) {
-                    log::info!("network is up: starting the Studio content download");
-                    rustudio_core::studio_content::spawn_background_install_if_missing();
-                    return;
-                }
-            }
-            log::warn!("no network for half an hour: Studio content download left to the next launch");
-        });
-    }"""
-new = """    let studio_content_network = jni::network_available().unwrap_or(true);
+start = android.find("    if jni::network_available().unwrap_or(true) {")
+end = android.find("    // One request at start", start)
+if start < 0 or end < 0:
+    raise SystemExit("src/android/mod.rs: startup content block anchors did not match")
+new_block = """    let studio_content_network = jni::network_available().unwrap_or(true);
     let _ = std::thread::Builder::new().name("studio-content-startup".into()).spawn(move || {
-        // Let the start page settle before the optional CDN installation begins.
-        std::thread::sleep(std::time::Duration::from_secs(4));
+        // Let the start page settle before optional CDN work competes for resources.
+        std::thread::sleep(std::time::Duration::from_secs(12));
         if studio_content_network {
             rustudio_core::studio_content::spawn_background_install_if_missing();
         } else {
@@ -187,11 +175,12 @@ new = """    let studio_content_network = jni::network_available().unwrap_or(tru
                     return;
                 }
             }
-            log::warn!("network did not return during the Studio content wait");
+            log::warn!("no network for half an hour: Studio content download left to the next launch");
         }
-    });"""
-if old not in android:
-    raise SystemExit("src/android/mod.rs: startup content block did not match")
-write("src/android/mod.rs", android.replace(old, new, 1))
+    });
+"""
+android = android[:start] + new_block + android[end:]
+write("src/android/mod.rs", android)
+
 
 print("Rustudio AI patch applied.")
