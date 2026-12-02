@@ -1,4 +1,4 @@
-name: Build Rustudio AI APK
+name: Build Rustudio Ultra Performance APK
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: rustudio-ai-apk-${{ github.ref }}
+  group: rustudio-ultra-performance-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - name: Checkout AI patch repository
+      - name: Checkout performance patch repository
         uses: actions/checkout@v4
         with:
           path: custom
@@ -30,7 +30,7 @@ jobs:
           ref: main
           path: upstream
 
-      - name: Apply integrated AI agent and Android improvements
+      - name: Apply the single Ultra Performance option
         run: python3 custom/patches/apply.py upstream
 
       - name: Set up JDK 17
@@ -63,7 +63,7 @@ jobs:
             ~/.cargo/bin/x
             ~/.cache/x
             upstream/target/x/release/android/arm64/cargo
-          key: rustudio-ai-arm64-${{ runner.os }}-${{ hashFiles('custom/patches/**', 'upstream/Cargo.lock', 'upstream/Cargo.toml') }}
+          key: rustudio-ultra-performance-${{ runner.os }}-${{ hashFiles('custom/patches/**', 'upstream/Cargo.lock', 'upstream/Cargo.toml') }}
           restore-keys: |
             rustudio-ai-arm64-${{ runner.os }}-
 
@@ -94,7 +94,7 @@ jobs:
           apk="target/x/release/android/rustudio-android.apk"
           test -s "$apk"
           mkdir -p ../custom/dist
-          cp "$apk" ../custom/dist/Rustudio-AI-arm64.apk
+          cp "$apk" ../custom/dist/Rustudio-Ultra-Performance-arm64.apk
           sha256sum ../custom/dist/Rustudio-AI-arm64.apk | tee ../custom/dist/SHA256SUMS.txt
           ls -lh ../custom/dist/
 
@@ -110,7 +110,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Rustudio-AI-arm64-APK
+          name: Rustudio-Ultra-Performance-APK
           path: |
             custom/dist/Rustudio-AI-arm64.apk
             custom/dist/SHA256SUMS.txt
@@ -123,11 +123,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="rustudio-ai-${GITHUB_RUN_NUMBER}"
+          tag="rustudio-ultra-performance-${GITHUB_RUN_NUMBER}"
           gh release create "$tag" \
-            "custom/dist/Rustudio-AI-arm64.apk#Rustudio AI Agent arm64 APK" \
+            "custom/dist/Rustudio-AI-arm64.apk#Rustudio Ultra Performance arm64 APK" \
             "custom/dist/SHA256SUMS.txt#SHA256 checksum" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Rustudio AI Agent build ${GITHUB_RUN_NUMBER}" \
-            --notes "Integrated native AI agent with API provider/model/key settings, custom system prompt, tool-calling against the live Rustudio editor, automatic localhost MCP startup, requested Start Page layout, and delayed optional content download. Android package: dev.rustudio.studio." \
+            --title "Rustudio Ultra Performance build ${GITHUB_RUN_NUMBER}" \
+            --notes "Single Extreme Performance toggle only. It removes the Android 60 FPS cap, requests the display refresh rate, bounds retained asset byte copies in RAM to 96 MiB, and returns already-freed allocator pages sooner. It does not reduce 3D resolution, texture quality, shadows, or visual effects. Android package: dev.rustudio.studio." \
             --prerelease
