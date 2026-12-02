@@ -240,7 +240,8 @@ method = """
         self.renderer = None;
     }
 """
-if(!game.includes(needle)) throw new Error("Game impl closing marker did not match");
+if needle not in game:
+    raise SystemExit("Game impl closing marker did not match")
 game=game.replace(needle,"\n"+method+"}\n\nfn timestamp()",1);
 write("crates/rustudio-player/src/game.rs",game);
 
