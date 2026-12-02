@@ -2,11 +2,11 @@ name: Build Rustudio AI APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ai/**"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: rustudio-ai-apk-${{ github.ref }}
@@ -120,3 +120,18 @@ jobs:
             custom/dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish APK release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="rustudio-ai-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" \
+            "custom/dist/Rustudio-AI-arm64.apk#Rustudio AI Agent arm64 APK" \
+            "custom/dist/SHA256SUMS.txt#SHA256 checksum" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Rustudio AI Agent build ${GITHUB_RUN_NUMBER}" \
+            --notes "Integrated native AI agent with API provider/model/key settings, custom system prompt, tool-calling against the live Rustudio editor, automatic localhost MCP startup, requested Start Page layout, and delayed optional content download. Android package: dev.rustudio.studio." \
+            --prerelease
