@@ -370,7 +370,7 @@ void rustudio_ios_present_document_picker(
 
         NSMutableArray<UTType *> *types = [NSMutableArray array];
         if (kind == 1 || kind == 2) {
-            [types addObject:UTTypeFolder];
+            [types addObject:UTType.folder];
         } else {
             NSError *jsonError = nil;
             id parsed = [NSJSONSerialization JSONObjectWithData:[extensionsJSON dataUsingEncoding:NSUTF8StringEncoding]
@@ -382,7 +382,7 @@ void rustudio_ios_present_document_picker(
                     if (type) [types addObject:type];
                 }
             }
-            if (types.count == 0) [types addObject:UTTypeItem];
+            if (types.count == 0) [types addObject:UTType.item];
         }
 
         UIDocumentPickerViewController *picker =
