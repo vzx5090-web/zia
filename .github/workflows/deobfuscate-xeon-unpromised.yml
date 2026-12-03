@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   deobfuscate:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised'
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised-runner'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
