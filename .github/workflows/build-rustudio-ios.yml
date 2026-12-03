@@ -92,6 +92,7 @@ jobs:
           test -s "$APP/Rustudio"
           test -s "$APP/Info.plist"
           test -s "$APP/api-dump.json"
+          test -s "$APP/Assets.car"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
           file "$APP/Rustudio"
           mkdir -p custom/dist/Payload
