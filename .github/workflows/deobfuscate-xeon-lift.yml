@@ -1,4 +1,4 @@
-name: Xeon Wallhop VM lift diagnostics
+name: Xeon Wallhop VM lift traceback
 
 on:
   create:
@@ -7,47 +7,46 @@ permissions:
   contents: read
 
 jobs:
-  deobfuscate:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-debug'
+  diagnose:
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-debug2'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch target and unprom
+      - name: Fetch source and unprom
         run: |
           set -euo pipefail
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
           git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
-      - name: Enable traceback and attempt structured lift
-        id: lift
+      - name: Trace internal VM lift failure
         continue-on-error: true
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("unprom-src/unprom/pipeline.py")
+          p = Path("unprom-src/unprom/passes/vm_lift.py")
           s = p.read_text()
-          old = "except Exception as exc:  # keep going; a failed pass shouldn't kill the run\n                ctx.note"
-          new = "except Exception as exc:  # diagnostic traceback for this pass\n                import traceback\n                traceback.print_exc()\n                ctx.note"
+          old = 'except Exception as exc:  # noqa: BLE001\n        ctx.note(f"[vm_lift] internal error: {exc!r}; leaving for de-flattener")'
+          new = 'except Exception as exc:  # diagnostic traceback\n        import traceback\n        traceback.print_exc()\n        ctx.note(f"[vm_lift] internal error: {exc!r}; leaving for de-flattener")'
           if old not in s:
-              raise SystemExit("Could not patch pipeline exception handler")
+              raise SystemExit("Could not patch vm_lift exception handler")
           p.write_text(s.replace(old, new))
           PY
-          PYTHONPATH=unprom-src python3 - <<'PY' > lift_diagnostics.log 2>&1
+          PYTHONPATH=unprom-src python3 - <<'PY' > vm_lift_traceback.log 2>&1
           import sys
           sys.setrecursionlimit(100000)
           print("PYTHON_RECURSION_LIMIT", sys.getrecursionlimit())
           from unprom.cli import main
-          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_STRUCTURED.lua","--devirt","lift","--rename","all","-v"]))
+          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_TRACE.lua","--devirt","lift","--rename","all","-v"]))
           PY
-          test -s Xeon_Wallhop_Horizontal_STRUCTURED.lua
-      - name: Upload diagnostic output
+          test -s Xeon_Wallhop_Horizontal_TRACE.lua
+      - name: Upload trace
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-VM-Lift-Diagnostics
+          name: Xeon-Wallhop-VM-Lift-Traceback
           path: |
             source.lua
-            Xeon_Wallhop_Horizontal_STRUCTURED.lua
-            lift_diagnostics.log
+            Xeon_Wallhop_Horizontal_TRACE.lua
+            vm_lift_traceback.log
           if-no-files-found: warn
           retention-days: 7
