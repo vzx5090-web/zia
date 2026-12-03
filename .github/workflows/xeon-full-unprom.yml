@@ -31,10 +31,10 @@ jobs:
           from pathlib import Path
           p = Path("/tmp/unprom/unprom/passes/vm_lift.py")
           s = p.read_text()
-          needle = '    except Exception as exc:  # noqa: BLE001\n        ctx.note(f"[vm_lift] internal error: {exc!r}; leaving for de-flattener")'
-          replacement = '    except Exception as exc:  # noqa: BLE001\n        import traceback\n        ctx.note("[vm_lift] internal error: " + repr(exc) + "; trace=" + traceback.format_exc(limit=40))'
+          needle = "        if key in self._lifting:            # guard against pathological recursion\\n            return A.Function(params=[], is_vararg=True, body=A.Block(stmts=[]))"
+          replacement = "        if any(active_bid == bid for active_bid, _ in self._lifting):\\n            return A.Function(params=[], is_vararg=True, body=A.Block(stmts=[]))\\n        if key in self._lifting:            # guard against pathological recursion\\n            return A.Function(params=[], is_vararg=True, body=A.Block(stmts=[]))"
           if needle not in s:
-              raise SystemExit("could not instrument VM lifter exception handler")
+              raise SystemExit("could not find closure recursion guard")
           p.write_text(s.replace(needle, replacement, 1))
           PY
           python - <<'PY' 2>&1 | tee xeon_full_deob/unprom.log
