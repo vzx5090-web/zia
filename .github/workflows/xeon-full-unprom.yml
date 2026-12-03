@@ -1,0 +1,68 @@
+name: Xeon full Lua deobfuscation
+on:
+  push:
+    branches:
+      - tmp-xeon-full-unprom
+  pull_request:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  deobfuscate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install Lua parser
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+      - name: Run unprom on the original source
+        shell: bash
+        run: |
+          set +e
+          git clone --depth 1 https://github.com/yennylol/unprom.git /tmp/unprom
+          if [ $? -ne 0 ]; then echo "Could not clone unprom"; exit 1; fi
+          python /tmp/unprom/unprom.py xeon_full_deob/input.lua -o xeon_full_deob/output.lua -v --rename auto 2>&1 | tee xeon_full_deob/unprom.log
+          TOOL_EXIT=${PIPESTATUS[0]}
+          echo "$TOOL_EXIT" > xeon_full_deob/tool_exit.txt
+          if [ ! -s xeon_full_deob/output.lua ]; then
+            echo "unprom did not produce output" >> xeon_full_deob/unprom.log
+            exit 1
+          fi
+          luac5.1 -p xeon_full_deob/output.lua > xeon_full_deob/syntax_check.txt 2>&1
+          echo $? > xeon_full_deob/syntax_exit.txt
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib, re
+          p = Path("xeon_full_deob/output.lua")
+          s = p.read_text(errors="replace")
+          report = [
+              f"output_bytes={p.stat().st_size}",
+              f"output_lines={len(s.splitlines())}",
+              f"sha256={hashlib.sha256(p.read_bytes()).hexdigest()}",
+              f"while_true_count={len(re.findall(r'\\bwhile\\s+true\\s+do\\b', s))}",
+              f"dispatcher_like_count={len(re.findall(r'\\bwhile\\s+pos\\s+do\\b', s))}",
+              f"function_count={len(re.findall(r'\\bfunction\\b', s))}",
+              f"local_count={len(re.findall(r'\\blocal\\b', s))}",
+              f"contains_vm_helpers={any(x in s for x in ('createClosure', 'allocUpval', 'registers', 'upvals'))}",
+          ]
+          Path("xeon_full_deob/report.txt").write_text("\\n".join(report) + "\\n")
+          print("\\n".join(report))
+          PY
+      - name: Upload deobfuscated output and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xeon-Full-Unprom-Deobfuscation
+          path: |
+            xeon_full_deob/output.lua
+            xeon_full_deob/unprom.log
+            xeon_full_deob/report.txt
+            xeon_full_deob/syntax_check.txt
+            xeon_full_deob/syntax_exit.txt
+            xeon_full_deob/tool_exit.txt
+          if-no-files-found: warn
