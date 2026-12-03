@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rustudio-ios-\${{ github.ref }}
+  group: rustudio-ios-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,6 +35,9 @@ jobs:
 
       - name: Prepare the shared Rust engine for iOS
         run: python3 custom/patches/prepare_ios.py upstream
+
+      - name: Add the native iOS Files picker
+        run: python3 custom/patches/add_ios_document_picker.py upstream
 
       - name: Confirm the original API resource is present
         run: test -s upstream/api-dump.json
