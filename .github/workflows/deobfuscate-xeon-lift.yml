@@ -1,4 +1,4 @@
-name: Xeon Wallhop partial VM lifting
+name: Xeon Wallhop VM lift with cyclic-region guard
 
 on:
   create:
@@ -8,52 +8,72 @@ permissions:
 
 jobs:
   lift:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-partial'
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-depth-guard'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch source and unprom
+      - name: Fetch source and deobfuscator
         run: |
           set -euo pipefail
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
           git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
-      - name: Keep pathological nested closures from aborting the full lift
+      - name: Patch cyclic VM branch structuring
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("unprom-src/unprom/passes/vm_lift.py")
           s = p.read_text()
-          old = "        body = self.lift_function_body(self.idx_of(bid), child)\n        fn = A.Function"
+          old = "    def _region(self, node: Optional[int], stop: Set[int],\n                force_first: bool = False) -> List[A.Node]:\n        out: List[A.Node] = []"
           new = (
+              "    def _region(self, node: Optional[int], stop: Set[int],\n"
+              "                force_first: bool = False) -> List[A.Node]:\n"
+              "        self._region_depth = getattr(self, '_region_depth', 0) + 1\n"
+              "        if self._region_depth > 240:\n"
+              "            self._region_depth -= 1\n"
+              "            raise Unsupported('cyclic branch region exceeded 240 nested levels')\n"
+              "        out: List[A.Node] = []"
+          )
+          if old not in s:
+              raise SystemExit("Could not locate Structurer._region entry")
+          s = s.replace(old, new, 1)
+          old2 = "        return out\n\n    def _branch_join"
+          new2 = "        self._region_depth -= 1\n        return out\n\n    def _branch_join"
+          if old2 not in s:
+              raise SystemExit("Could not locate Structurer._region exit")
+          s = s.replace(old2, new2, 1)
+
+          old3 = "        body = self.lift_function_body(self.idx_of(bid), child)\n        fn = A.Function"
+          new3 = (
               "        try:\n"
               "            body = self.lift_function_body(self.idx_of(bid), child)\n"
               "        except (RecursionError, Unsupported) as exc:\n"
-              "            self.ctx.note(f\"[vm_lift] nested closure at block {bid} left unlifted: {exc!r}\")\n"
+              "            self.ctx.note(f'[vm_lift] nested closure at block {bid} left as fallback: {exc!r}')\n"
               "            body = A.Block(stmts=[])\n"
               "        fn = A.Function"
           )
-          if old not in s:
-              raise SystemExit("Could not find nested closure lift call")
-          p.write_text(s.replace(old, new))
+          if old3 not in s:
+              raise SystemExit("Could not locate nested closure lift")
+          s = s.replace(old3, new3, 1)
+          p.write_text(s)
           PY
-      - name: Run partial structured lift
+      - name: Lift and collect statistics
         run: |
-          PYTHONPATH=unprom-src python3 - <<'PY' > partial_lift.log 2>&1
+          PYTHONPATH=unprom-src python3 - <<'PY' > depth_guard_lift.log 2>&1
           import sys
-          sys.setrecursionlimit(1500)
+          sys.setrecursionlimit(5000)
           from unprom.cli import main
-          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_PARTIAL_LIFT.lua","--devirt","lift","--rename","all","-v"]))
+          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEPTH_GUARDED.lua","--devirt","lift","--rename","all","-v"]))
           PY
-          test -s Xeon_Wallhop_Horizontal_PARTIAL_LIFT.lua
-      - name: Upload partially lifted output
+          test -s Xeon_Wallhop_Horizontal_DEPTH_GUARDED.lua
+      - name: Upload output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-Partial-VM-Lift
+          name: Xeon-Wallhop-Depth-Guarded-Lift
           path: |
             source.lua
-            Xeon_Wallhop_Horizontal_PARTIAL_LIFT.lua
-            partial_lift.log
+            Xeon_Wallhop_Horizontal_DEPTH_GUARDED.lua
+            depth_guard_lift.log
           if-no-files-found: warn
           retention-days: 7
