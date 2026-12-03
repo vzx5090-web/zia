@@ -34,7 +34,13 @@ jobs:
           s = s.replace("import sys\\n", "import sys\\nsys.setrecursionlimit(50000)\\n", 1)
           p.write_text(s)
           PY
-          python /tmp/unprom/unprom.py xeon_full_deob/input.lua -o xeon_full_deob/output.lua -v --rename auto 2>&1 | tee xeon_full_deob/unprom.log
+          python - <<'PY' 2>&1 | tee xeon_full_deob/unprom.log
+          import sys
+          sys.setrecursionlimit(50000)
+          sys.path.insert(0, "/tmp/unprom")
+          from unprom.cli import main
+          raise SystemExit(main(["xeon_full_deob/input.lua", "-o", "xeon_full_deob/output.lua", "-v", "--rename", "auto"]))
+          PY
           TOOL_EXIT=${PIPESTATUS[0]}
           echo "$TOOL_EXIT" > xeon_full_deob/tool_exit.txt
           if [ ! -s xeon_full_deob/output.lua ]; then
@@ -49,18 +55,18 @@ jobs:
           p = Path("xeon_full_deob/output.lua")
           s = p.read_text(errors="replace")
           report = [
-              f"output_bytes={p.stat().st_size}",
-              f"output_lines={len(s.splitlines())}",
-              f"sha256={hashlib.sha256(p.read_bytes()).hexdigest()}",
-              f"while_true_count={len(re.findall(r'\\bwhile\\s+true\\s+do\\b', s))}",
-              f"dispatcher_like_count={len(re.findall(r'\\bwhile\\s+pos\\s+do\\b', s))}",
-              f"function_count={len(re.findall(r'\\bfunction\\b', s))}",
-              f"local_count={len(re.findall(r'\\blocal\\b', s))}",
-              f"contains_vm_helpers={any(x in s for x in ('createClosure', 'allocUpval', 'registers', 'upvals'))}",
+              "output_bytes=" + str(p.stat().st_size),
+              "output_lines=" + str(len(s.splitlines())),
+              "sha256=" + hashlib.sha256(p.read_bytes()).hexdigest(),
+              "while_true_count=" + str(len(re.findall(r"\bwhile\s+true\s+do\b", s))),
+              "dispatcher_loop_count=" + str(len(re.findall(r"\bwhile\s+[A-Za-z_]\w*\s+do\b", s))),
+              "dispatcher_state_comparisons=" + str(len(re.findall(r"\bif\s+[A-Za-z_]\w*\s*==\s*\d+\s+then\b", s))),
+              "function_count=" + str(len(re.findall(r"\bfunction\b", s))),
+              "local_count=" + str(len(re.findall(r"\blocal\b", s))),
+              "contains_vm_helpers=" + str(any(x in s for x in ("createClosure", "allocUpval", "registers", "upvals"))),
           ]
-          Path("xeon_full_deob/report.txt").write_text("\\n".join(report) + "\\n")
-          print("\\n".join(report))
-          PY
+          Path("xeon_full_deob/report.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
       - name: Upload deobfuscated output and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
