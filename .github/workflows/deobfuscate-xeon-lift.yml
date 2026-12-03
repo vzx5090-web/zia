@@ -1,15 +1,14 @@
-name: One-off Xeon VM lift retry
+name: Xeon Wallhop high-recursion VM lift
 
 on:
-  push:
-    branches:
-      - tmp-xeon-wallhop-lift50000
+  create:
 
 permissions:
   contents: read
 
 jobs:
   deobfuscate:
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-create-2'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -20,7 +19,7 @@ jobs:
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
           git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
           sha256sum source.lua > source.sha256
-      - name: Full VM lift with high recursion limit
+      - name: Lift the VM with expanded recursion budget
         id: lift
         continue-on-error: true
         run: |
@@ -31,7 +30,7 @@ jobs:
           raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua","--devirt","lift","--rename","all","-v"]))
           PY
           test -s Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua
-      - name: Make deflatten fallback too
+      - name: Produce a flat fallback
         if: always()
         continue-on-error: true
         run: |
@@ -41,11 +40,11 @@ jobs:
           from unprom.cli import main
           raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEFLATTENED.lua","--devirt","deflatten","--rename","all","-v"]))
           PY
-      - name: Upload outputs
+      - name: Upload deobfuscation outputs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-Lift-Retry
+          name: Xeon-Wallhop-HighRecursion-Result
           path: |
             source.lua
             source.sha256
