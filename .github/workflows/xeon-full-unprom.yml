@@ -3,6 +3,9 @@ on:
   push:
     branches:
       - tmp-xeon-full-unprom
+  pull_request:
+    branches:
+      - main
 permissions:
   contents: read
 jobs:
