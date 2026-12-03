@@ -29,14 +29,17 @@ jobs:
           if [ $? -ne 0 ]; then echo "Could not clone unprom"; exit 1; fi
           python - <<'PY'
           from pathlib import Path
-          p = Path("/tmp/unprom/unprom.py")
+          p = Path("/tmp/unprom/unprom/passes/vm_lift.py")
           s = p.read_text()
-          s = s.replace("import sys\\n", "import sys\\nsys.setrecursionlimit(50000)\\n", 1)
-          p.write_text(s)
+          needle = '    except Exception as exc:  # noqa: BLE001\n        ctx.note(f"[vm_lift] internal error: {exc!r}; leaving for de-flattener")'
+          replacement = '    except Exception as exc:  # noqa: BLE001\n        import traceback\n        ctx.note("[vm_lift] internal error: " + repr(exc) + "; trace=" + traceback.format_exc(limit=40))'
+          if needle not in s:
+              raise SystemExit("could not instrument VM lifter exception handler")
+          p.write_text(s.replace(needle, replacement, 1))
           PY
           python - <<'PY' 2>&1 | tee xeon_full_deob/unprom.log
           import sys
-          sys.setrecursionlimit(50000)
+          sys.setrecursionlimit(100000)
           sys.path.insert(0, "/tmp/unprom")
           from unprom.cli import main
           raise SystemExit(main(["xeon_full_deob/input.lua", "-o", "xeon_full_deob/output.lua", "-v", "--rename", "auto"]))
