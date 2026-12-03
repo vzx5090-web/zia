@@ -155,6 +155,30 @@ int main(int argc, char *argv[]) {
 }
 """)
 
+
+# Reuse the original high-resolution Rustudio icon as the native iOS app icon.
+icon_source = root / "assets/icons/rustudio-1024.png"
+if not icon_source.is_file():
+    raise SystemExit(f"missing original Rustudio app icon: {icon_source}")
+icon_dir = root / "ios/Assets.xcassets/AppIcon.appiconset"
+icon_dir.mkdir(parents=True, exist_ok=True)
+shutil.copy2(icon_source, icon_dir / "AppIcon.png")
+write("ios/Assets.xcassets/AppIcon.appiconset/Contents.json", """{
+  "images": [
+    {
+      "filename": "AppIcon.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
+""")
+
 write("ios/Info.plist", """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -218,12 +242,14 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Sources
+      - path: Assets.xcassets
       - path: ../api-dump.json
         buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.rustudio.studio
         PRODUCT_NAME: Rustudio
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
         TARGETED_DEVICE_FAMILY: "1,2"
