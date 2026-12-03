@@ -1,4 +1,4 @@
-name: Xeon Wallhop UnPromised static VM lift
+name: Xeon Wallhop UnPromised deobfuscation and syntax check
 
 on:
   create:
@@ -7,8 +7,8 @@ permissions:
   contents: read
 
 jobs:
-  unpromised:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised-cwd'
+  deobfuscate:
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised-syntax'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -17,42 +17,58 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y lua5.1
-      - name: Download source and UnPromised
+      - name: Download and process source
         run: |
           set -euo pipefail
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
           git clone --depth 1 https://github.com/hutaoshusband/UnPromised.git unpromised
           sha256sum source.lua > source.sha256
-      - name: Detect layers and devirtualize VM
+      - name: Deobfuscate with UnPromised
         id: deobf
         continue-on-error: true
         run: |
           cd unpromised
-          lua5.1 src/cli.lua --info ../source.lua ../Xeon_Wallhop_Horizontal_UNPROMISED.lua > ../unpromised.log 2>&1
-          test -s ../Xeon_Wallhop_Horizontal_UNPROMISED.lua
-      - name: Validate output structure
+          lua5.1 src/cli.lua --info ../source.lua ../Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua > ../unpromised.log 2>&1
+          test -s ../Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua
+      - name: Static syntax check and validation
         if: always()
         run: |
           {
-            echo "### File sizes"
-            wc -c source.lua Xeon_Wallhop_Horizontal_UNPROMISED.lua 2>/dev/null || true
-            echo "### Remaining VM dispatcher patterns"
-            grep -nE 'while [A-Za-z_][A-Za-z0-9_]* do|if [A-Za-z_][A-Za-z0-9_]* == [0-9]+ then' Xeon_Wallhop_Horizontal_UNPROMISED.lua 2>/dev/null | head -n 50 || true
-            echo "### Roblox API / gameplay identifiers"
-            grep -nE 'GetService|UserInputService|Humanoid|wallhop|Wallhop|CFrame|Vector3|Enum\.' Xeon_Wallhop_Horizontal_UNPROMISED.lua 2>/dev/null | head -n 120 || true
-            echo "### Tool output"
+            echo "Input and output sizes:"
+            wc -c source.lua Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua 2>/dev/null || true
+            echo
+            echo "Lua 5.1 syntax check:"
+            if [ -s Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua ]; then
+              if luac5.1 -p Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua 2> syntax_error.txt; then
+                echo "PASS: Lua parser accepted the output"
+              else
+                echo "FAIL: Lua parser rejected the output"
+                cat syntax_error.txt
+              fi
+            else
+              echo "NO OUTPUT FILE"
+            fi
+            echo
+            echo "Remaining dispatch-pattern scan:"
+            grep -nE 'while [A-Za-z_][A-Za-z0-9_]* do|if [A-Za-z_][A-Za-z0-9_]* == [0-9]+ then' Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua 2>/dev/null | head -n 40 || true
+            echo
+            echo "Recovered Roblox APIs:"
+            grep -nE 'GetService|UserInputService|Humanoid|Wallhop|CFrame|Vector3|Enum\.' Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua 2>/dev/null | head -n 100 || true
+            echo
+            echo "UnPromised detector:"
             cat unpromised.log 2>/dev/null || true
           } > VALIDATION_REPORT.txt
-      - name: Upload the actual Lua output
+      - name: Upload deobfuscated Lua
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-UnPromised-CWD-Result
+          name: Xeon-Wallhop-Verified-Deobfuscated
           path: |
             source.lua
             source.sha256
-            Xeon_Wallhop_Horizontal_UNPROMISED.lua
+            Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua
             unpromised.log
             VALIDATION_REPORT.txt
+            syntax_error.txt
           if-no-files-found: warn
           retention-days: 7
