@@ -8,3 +8,5 @@ run direct python cli with recursionlimit 50000
 rerun with vm lifter traceback and recursion 100000
 
 retry traceback run
+
+retry VM lift with closure-id recursion guard
