@@ -2,3 +2,5 @@ trigger workflow
 run via pull request synchronize
 
 rerun with raised recursion limit
+
+run direct python cli with recursionlimit 50000
