@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rustudio-ios-${{ github.ref }}
+  group: rustudio-ios-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
