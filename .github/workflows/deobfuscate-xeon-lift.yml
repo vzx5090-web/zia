@@ -1,4 +1,4 @@
-name: Xeon Wallhop VM lift traceback
+name: Xeon Wallhop partial VM lifting
 
 on:
   create:
@@ -7,8 +7,8 @@ permissions:
   contents: read
 
 jobs:
-  diagnose:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-debug2'
+  lift:
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-partial'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -18,35 +18,42 @@ jobs:
           set -euo pipefail
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
           git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
-      - name: Trace internal VM lift failure
-        continue-on-error: true
+      - name: Keep pathological nested closures from aborting the full lift
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("unprom-src/unprom/passes/vm_lift.py")
           s = p.read_text()
-          old = 'except Exception as exc:  # noqa: BLE001\n        ctx.note(f"[vm_lift] internal error: {exc!r}; leaving for de-flattener")'
-          new = 'except Exception as exc:  # diagnostic traceback\n        import traceback\n        traceback.print_exc()\n        ctx.note(f"[vm_lift] internal error: {exc!r}; leaving for de-flattener")'
+          old = "        body = self.lift_function_body(self.idx_of(bid), child)\n        fn = A.Function"
+          new = (
+              "        try:\n"
+              "            body = self.lift_function_body(self.idx_of(bid), child)\n"
+              "        except (RecursionError, Unsupported) as exc:\n"
+              "            self.ctx.note(f\"[vm_lift] nested closure at block {bid} left unlifted: {exc!r}\")\n"
+              "            body = A.Block(stmts=[])\n"
+              "        fn = A.Function"
+          )
           if old not in s:
-              raise SystemExit("Could not patch vm_lift exception handler")
+              raise SystemExit("Could not find nested closure lift call")
           p.write_text(s.replace(old, new))
           PY
-          PYTHONPATH=unprom-src python3 - <<'PY' > vm_lift_traceback.log 2>&1
+      - name: Run partial structured lift
+        run: |
+          PYTHONPATH=unprom-src python3 - <<'PY' > partial_lift.log 2>&1
           import sys
-          sys.setrecursionlimit(100000)
-          print("PYTHON_RECURSION_LIMIT", sys.getrecursionlimit())
+          sys.setrecursionlimit(1500)
           from unprom.cli import main
-          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_TRACE.lua","--devirt","lift","--rename","all","-v"]))
+          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_PARTIAL_LIFT.lua","--devirt","lift","--rename","all","-v"]))
           PY
-          test -s Xeon_Wallhop_Horizontal_TRACE.lua
-      - name: Upload trace
+          test -s Xeon_Wallhop_Horizontal_PARTIAL_LIFT.lua
+      - name: Upload partially lifted output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-VM-Lift-Traceback
+          name: Xeon-Wallhop-Partial-VM-Lift
           path: |
             source.lua
-            Xeon_Wallhop_Horizontal_TRACE.lua
-            vm_lift_traceback.log
+            Xeon_Wallhop_Horizontal_PARTIAL_LIFT.lua
+            partial_lift.log
           if-no-files-found: warn
           retention-days: 7
