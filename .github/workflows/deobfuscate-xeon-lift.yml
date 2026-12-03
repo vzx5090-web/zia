@@ -1,4 +1,4 @@
-name: Xeon Wallhop high-recursion VM lift
+name: Xeon Wallhop VM lift diagnostics
 
 on:
   create:
@@ -8,49 +8,46 @@ permissions:
 
 jobs:
   deobfuscate:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-create-2'
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-debug'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch source and deobfuscator
+      - name: Fetch target and unprom
         run: |
           set -euo pipefail
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
           git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
-          sha256sum source.lua > source.sha256
-      - name: Lift the VM with expanded recursion budget
+      - name: Enable traceback and attempt structured lift
         id: lift
         continue-on-error: true
         run: |
-          PYTHONPATH=unprom-src python3 - <<'PY' > lift.log 2>&1
-          import sys
-          sys.setrecursionlimit(50000)
-          from unprom.cli import main
-          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua","--devirt","lift","--rename","all","-v"]))
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("unprom-src/unprom/pipeline.py")
+          s = p.read_text()
+          old = "except Exception as exc:  # keep going; a failed pass shouldn't kill the run\n                ctx.note"
+          new = "except Exception as exc:  # diagnostic traceback for this pass\n                import traceback\n                traceback.print_exc()\n                ctx.note"
+          if old not in s:
+              raise SystemExit("Could not patch pipeline exception handler")
+          p.write_text(s.replace(old, new))
           PY
-          test -s Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua
-      - name: Produce a flat fallback
-        if: always()
-        continue-on-error: true
-        run: |
-          PYTHONPATH=unprom-src python3 - <<'PY' > deflatten.log 2>&1
+          PYTHONPATH=unprom-src python3 - <<'PY' > lift_diagnostics.log 2>&1
           import sys
-          sys.setrecursionlimit(50000)
+          sys.setrecursionlimit(100000)
+          print("PYTHON_RECURSION_LIMIT", sys.getrecursionlimit())
           from unprom.cli import main
-          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEFLATTENED.lua","--devirt","deflatten","--rename","all","-v"]))
+          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_STRUCTURED.lua","--devirt","lift","--rename","all","-v"]))
           PY
-      - name: Upload deobfuscation outputs
+          test -s Xeon_Wallhop_Horizontal_STRUCTURED.lua
+      - name: Upload diagnostic output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-HighRecursion-Result
+          name: Xeon-Wallhop-VM-Lift-Diagnostics
           path: |
             source.lua
-            source.sha256
-            Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua
-            Xeon_Wallhop_Horizontal_DEFLATTENED.lua
-            lift.log
-            deflatten.log
+            Xeon_Wallhop_Horizontal_STRUCTURED.lua
+            lift_diagnostics.log
           if-no-files-found: warn
           retention-days: 7
