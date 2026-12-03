@@ -1,2 +1,4 @@
 trigger workflow
 run via pull request synchronize
+
+rerun with raised recursion limit
