@@ -1,0 +1,109 @@
+name: Build Rustudio iOS IPA
+
+on:
+  push:
+    branches: [rustudio-ios-port]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rustudio-ios-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build native iOS app and IPA
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout the user's Rustudio integration
+        uses: actions/checkout@v4
+        with:
+          path: custom
+
+      - name: Checkout the matching Rustudio Rust source
+        uses: actions/checkout@v4
+        with:
+          repository: TouseefX/rustudio-android
+          ref: main
+          path: upstream
+
+      - name: Apply the existing Rustudio AI integration
+        run: python3 custom/patches/apply.py upstream
+
+      - name: Prepare the shared Rust engine for iOS
+        run: python3 custom/patches/prepare_ios.py upstream
+
+      - name: Confirm the original API resource is present
+        run: test -s upstream/api-dump.json
+
+      - name: Install the iOS Rust target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            upstream -> upstream/target
+          cache-all-crates: true
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+          xcodebuild -version
+
+      - name: Compile Rustudio and the shared Rust engine for iPhone
+        working-directory: upstream
+        env:
+          CARGO_PROFILE_RELEASE_LTO: thin
+        run: cargo build --release -p rustudio-ios --target aarch64-apple-ios
+
+      - name: Generate the native UIKit Xcode project
+        working-directory: custom/ios
+        run: xcodegen generate
+
+      - name: Link the Rust engine into the iOS app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project custom/ios/Rustudio.xcodeproj \
+            -scheme Rustudio \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath custom/build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package and verify the unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="custom/build/ios/Build/Products/Release-iphoneos/Rustudio.app"
+          test -d "$APP"
+          test -s "$APP/Rustudio"
+          test -s "$APP/Info.plist"
+          test -s "$APP/api-dump.json"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          file "$APP/Rustudio"
+          mkdir -p custom/dist/Payload
+          ditto "$APP" custom/dist/Payload/Rustudio.app
+          (cd custom/dist && /usr/bin/zip -qry Rustudio-iOS-unsigned.ipa Payload)
+          test -s custom/dist/Rustudio-iOS-unsigned.ipa
+          shasum -a 256 custom/dist/Rustudio-iOS-unsigned.ipa | tee custom/dist/SHA256SUMS.txt
+          ls -lh custom/dist/
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rustudio-iOS-unsigned-IPA
+          path: |
+            custom/dist/Rustudio-iOS-unsigned.ipa
+            custom/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
