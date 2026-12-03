@@ -69,14 +69,14 @@ jobs:
         run: cargo build --release -p rustudio-ios --target aarch64-apple-ios
 
       - name: Generate the native UIKit Xcode project
-        working-directory: custom/ios
+        working-directory: upstream/ios
         run: xcodegen generate
 
       - name: Link the Rust engine into the iOS app
         run: |
           set -euo pipefail
           xcodebuild \
-            -project custom/ios/Rustudio.xcodeproj \
+            -project upstream/ios/Rustudio.xcodeproj \
             -scheme Rustudio \
             -sdk iphoneos \
             -configuration Release \
