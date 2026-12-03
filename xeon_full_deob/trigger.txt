@@ -4,3 +4,5 @@ run via pull request synchronize
 rerun with raised recursion limit
 
 run direct python cli with recursionlimit 50000
+
+rerun with vm lifter traceback and recursion 100000
