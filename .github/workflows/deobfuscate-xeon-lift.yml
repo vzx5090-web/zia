@@ -1,0 +1,57 @@
+name: One-off Xeon VM lift retry
+
+on:
+  push:
+    branches:
+      - tmp-xeon-wallhop-lift50000
+
+permissions:
+  contents: read
+
+jobs:
+  deobfuscate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch source and deobfuscator
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
+          git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
+          sha256sum source.lua > source.sha256
+      - name: Full VM lift with high recursion limit
+        id: lift
+        continue-on-error: true
+        run: |
+          PYTHONPATH=unprom-src python3 - <<'PY' > lift.log 2>&1
+          import sys
+          sys.setrecursionlimit(50000)
+          from unprom.cli import main
+          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua","--devirt","lift","--rename","all","-v"]))
+          PY
+          test -s Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua
+      - name: Make deflatten fallback too
+        if: always()
+        continue-on-error: true
+        run: |
+          PYTHONPATH=unprom-src python3 - <<'PY' > deflatten.log 2>&1
+          import sys
+          sys.setrecursionlimit(50000)
+          from unprom.cli import main
+          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEFLATTENED.lua","--devirt","deflatten","--rename","all","-v"]))
+          PY
+      - name: Upload outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xeon-Wallhop-Lift-Retry
+          path: |
+            source.lua
+            source.sha256
+            Xeon_Wallhop_Horizontal_DEOBFUSCATED.lua
+            Xeon_Wallhop_Horizontal_DEFLATTENED.lua
+            lift.log
+            deflatten.log
+          if-no-files-found: warn
+          retention-days: 7
