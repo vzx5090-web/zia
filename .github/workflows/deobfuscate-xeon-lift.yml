@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   unpromised:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised-realrunner'
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised-cwd'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -27,8 +27,9 @@ jobs:
         id: deobf
         continue-on-error: true
         run: |
-          lua5.1 unpromised/src/cli.lua --info source.lua Xeon_Wallhop_Horizontal_UNPROMISED.lua > unpromised.log 2>&1
-          test -s Xeon_Wallhop_Horizontal_UNPROMISED.lua
+          cd unpromised
+          lua5.1 src/cli.lua --info ../source.lua ../Xeon_Wallhop_Horizontal_UNPROMISED.lua > ../unpromised.log 2>&1
+          test -s ../Xeon_Wallhop_Horizontal_UNPROMISED.lua
       - name: Validate output structure
         if: always()
         run: |
@@ -46,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-UnPromised-Result
+          name: Xeon-Wallhop-UnPromised-CWD-Result
           path: |
             source.lua
             source.sha256
