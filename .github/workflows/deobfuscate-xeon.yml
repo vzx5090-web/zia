@@ -1,0 +1,79 @@
+name: One-off Xeon Wallhop deobfuscation
+
+on:
+  push:
+    branches:
+      - tmp-xeon-wallhop-deobfuscate
+
+permissions:
+  contents: read
+
+jobs:
+  deobfuscate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Prepare workspace
+        uses: actions/checkout@v4
+
+      - name: Download target and deobfuscator
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o Xeon_Wallhop_Horizontal_obfuscated.lua
+          git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
+          sha256sum Xeon_Wallhop_Horizontal_obfuscated.lua | tee source_sha256.txt
+          wc -c Xeon_Wallhop_Horizontal_obfuscated.lua
+
+      - name: Try full VM lift
+        id: full
+        continue-on-error: true
+        run: |
+          python3 unprom-src/unprom.py Xeon_Wallhop_Horizontal_obfuscated.lua -o Xeon_Wallhop_Horizontal_full.lua --devirt lift --rename all -v > full_lift.log 2>&1
+          test -s Xeon_Wallhop_Horizontal_full.lua
+
+      - name: Try VM de-flatten fallback
+        id: flat
+        if: steps.full.outcome != 'success'
+        continue-on-error: true
+        run: |
+          python3 unprom-src/unprom.py Xeon_Wallhop_Horizontal_obfuscated.lua -o Xeon_Wallhop_Horizontal_deflattened.lua --devirt deflatten --rename all -v > deflatten.log 2>&1
+          test -s Xeon_Wallhop_Horizontal_deflattened.lua
+
+      - name: Collect analysis summary
+        if: always()
+        run: |
+          {
+            echo "## Xeon Wallhop static deobfuscation"
+            echo
+            echo "- Source: Xeon-Wallhop-horizontal/main"
+            echo "- Original bytes: $(wc -c < Xeon_Wallhop_Horizontal_obfuscated.lua 2>/dev/null || echo unavailable)"
+            echo "- SHA256: $(cat source_sha256.txt 2>/dev/null || echo unavailable)"
+            echo "- Full lift result: ${{ steps.full.outcome }}"
+            echo "- Deflatten result: ${{ steps.flat.outcome }}"
+            echo
+            for f in full_lift.log deflatten.log; do
+              if [ -f "$f" ]; then
+                echo "### $f"
+                tail -n 100 "$f"
+                echo
+              fi
+            done
+            echo "### Produced files"
+            ls -lh Xeon_Wallhop_Horizontal_*.lua 2>/dev/null || true
+          } > DEOBFUSCATION_REPORT.md
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xeon-Wallhop-Deobfuscated
+          path: |
+            Xeon_Wallhop_Horizontal_obfuscated.lua
+            Xeon_Wallhop_Horizontal_full.lua
+            Xeon_Wallhop_Horizontal_deflattened.lua
+            full_lift.log
+            deflatten.log
+            source_sha256.txt
+            DEOBFUSCATION_REPORT.md
+          if-no-files-found: warn
+          retention-days: 7
