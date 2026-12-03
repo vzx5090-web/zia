@@ -27,6 +27,13 @@ jobs:
           set +e
           git clone --depth 1 https://github.com/yennylol/unprom.git /tmp/unprom
           if [ $? -ne 0 ]; then echo "Could not clone unprom"; exit 1; fi
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("/tmp/unprom/unprom.py")
+          s = p.read_text()
+          s = s.replace("import sys\\n", "import sys\\nsys.setrecursionlimit(50000)\\n", 1)
+          p.write_text(s)
+          PY
           python /tmp/unprom/unprom.py xeon_full_deob/input.lua -o xeon_full_deob/output.lua -v --rename auto 2>&1 | tee xeon_full_deob/unprom.log
           TOOL_EXIT=${PIPESTATUS[0]}
           echo "$TOOL_EXIT" > xeon_full_deob/tool_exit.txt
