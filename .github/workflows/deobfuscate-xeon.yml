@@ -11,7 +11,7 @@ permissions:
 jobs:
   deobfuscate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Prepare workspace
         uses: actions/checkout@v4
@@ -22,13 +22,23 @@ jobs:
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o Xeon_Wallhop_Horizontal_obfuscated.lua
           git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
           sha256sum Xeon_Wallhop_Horizontal_obfuscated.lua | tee source_sha256.txt
-          wc -c Xeon_Wallhop_Horizontal_obfuscated.lua
 
-      - name: Try full VM lift
+      - name: Retry full VM lift with higher recursion budget
         id: full
         continue-on-error: true
         run: |
-          python3 unprom-src/unprom.py Xeon_Wallhop_Horizontal_obfuscated.lua -o Xeon_Wallhop_Horizontal_full.lua --devirt lift --rename all -v > full_lift.log 2>&1
+          PYTHONPATH=unprom-src python3 - <<'PY' > full_lift.log 2>&1
+          import sys
+          sys.setrecursionlimit(50000)
+          from unprom.cli import main
+          raise SystemExit(main([
+              "Xeon_Wallhop_Horizontal_obfuscated.lua",
+              "-o", "Xeon_Wallhop_Horizontal_full.lua",
+              "--devirt", "lift",
+              "--rename", "all",
+              "-v"
+          ]))
+          PY
           test -s Xeon_Wallhop_Horizontal_full.lua
 
       - name: Try VM de-flatten fallback
@@ -36,7 +46,18 @@ jobs:
         if: steps.full.outcome != 'success'
         continue-on-error: true
         run: |
-          python3 unprom-src/unprom.py Xeon_Wallhop_Horizontal_obfuscated.lua -o Xeon_Wallhop_Horizontal_deflattened.lua --devirt deflatten --rename all -v > deflatten.log 2>&1
+          PYTHONPATH=unprom-src python3 - <<'PY' > deflatten.log 2>&1
+          import sys
+          sys.setrecursionlimit(50000)
+          from unprom.cli import main
+          raise SystemExit(main([
+              "Xeon_Wallhop_Horizontal_obfuscated.lua",
+              "-o", "Xeon_Wallhop_Horizontal_deflattened.lua",
+              "--devirt", "deflatten",
+              "--rename", "all",
+              "-v"
+          ]))
+          PY
           test -s Xeon_Wallhop_Horizontal_deflattened.lua
 
       - name: Collect analysis summary
@@ -66,7 +87,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-Deobfuscated
+          name: Xeon-Wallhop-Deobfuscated-Retry
           path: |
             Xeon_Wallhop_Horizontal_obfuscated.lua
             Xeon_Wallhop_Horizontal_full.lua
