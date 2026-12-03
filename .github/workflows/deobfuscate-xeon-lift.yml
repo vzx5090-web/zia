@@ -1,4 +1,4 @@
-name: Xeon Wallhop VM lift with cyclic-region guard
+name: Xeon Wallhop UnPromised static VM lift
 
 on:
   create:
@@ -7,73 +7,51 @@ permissions:
   contents: read
 
 jobs:
-  lift:
-    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-lift-depth-guard'
+  unpromised:
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised-realrunner'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch source and deobfuscator
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+      - name: Download source and UnPromised
         run: |
           set -euo pipefail
           curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
-          git clone --depth 1 https://github.com/yennylol/unprom.git unprom-src
-      - name: Patch cyclic VM branch structuring
+          git clone --depth 1 https://github.com/hutaoshusband/UnPromised.git unpromised
+          sha256sum source.lua > source.sha256
+      - name: Detect layers and devirtualize VM
+        id: deobf
+        continue-on-error: true
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("unprom-src/unprom/passes/vm_lift.py")
-          s = p.read_text()
-          old = "    def _region(self, node: Optional[int], stop: Set[int],\n                force_first: bool = False) -> List[A.Node]:\n        out: List[A.Node] = []"
-          new = (
-              "    def _region(self, node: Optional[int], stop: Set[int],\n"
-              "                force_first: bool = False) -> List[A.Node]:\n"
-              "        self._region_depth = getattr(self, '_region_depth', 0) + 1\n"
-              "        if self._region_depth > 240:\n"
-              "            self._region_depth -= 1\n"
-              "            raise Unsupported('cyclic branch region exceeded 240 nested levels')\n"
-              "        out: List[A.Node] = []"
-          )
-          if old not in s:
-              raise SystemExit("Could not locate Structurer._region entry")
-          s = s.replace(old, new, 1)
-          old2 = "        return out\n\n    def _branch_join"
-          new2 = "        self._region_depth -= 1\n        return out\n\n    def _branch_join"
-          if old2 not in s:
-              raise SystemExit("Could not locate Structurer._region exit")
-          s = s.replace(old2, new2, 1)
-
-          old3 = "        body = self.lift_function_body(self.idx_of(bid), child)\n        fn = A.Function"
-          new3 = (
-              "        try:\n"
-              "            body = self.lift_function_body(self.idx_of(bid), child)\n"
-              "        except (RecursionError, Unsupported) as exc:\n"
-              "            self.ctx.note(f'[vm_lift] nested closure at block {bid} left as fallback: {exc!r}')\n"
-              "            body = A.Block(stmts=[])\n"
-              "        fn = A.Function"
-          )
-          if old3 not in s:
-              raise SystemExit("Could not locate nested closure lift")
-          s = s.replace(old3, new3, 1)
-          p.write_text(s)
-          PY
-      - name: Lift and collect statistics
+          lua5.1 unpromised/src/cli.lua --info source.lua Xeon_Wallhop_Horizontal_UNPROMISED.lua > unpromised.log 2>&1
+          test -s Xeon_Wallhop_Horizontal_UNPROMISED.lua
+      - name: Validate output structure
+        if: always()
         run: |
-          PYTHONPATH=unprom-src python3 - <<'PY' > depth_guard_lift.log 2>&1
-          import sys
-          sys.setrecursionlimit(5000)
-          from unprom.cli import main
-          raise SystemExit(main(["source.lua","-o","Xeon_Wallhop_Horizontal_DEPTH_GUARDED.lua","--devirt","lift","--rename","all","-v"]))
-          PY
-          test -s Xeon_Wallhop_Horizontal_DEPTH_GUARDED.lua
-      - name: Upload output
+          {
+            echo "### File sizes"
+            wc -c source.lua Xeon_Wallhop_Horizontal_UNPROMISED.lua 2>/dev/null || true
+            echo "### Remaining VM dispatcher patterns"
+            grep -nE 'while [A-Za-z_][A-Za-z0-9_]* do|if [A-Za-z_][A-Za-z0-9_]* == [0-9]+ then' Xeon_Wallhop_Horizontal_UNPROMISED.lua 2>/dev/null | head -n 50 || true
+            echo "### Roblox API / gameplay identifiers"
+            grep -nE 'GetService|UserInputService|Humanoid|wallhop|Wallhop|CFrame|Vector3|Enum\.' Xeon_Wallhop_Horizontal_UNPROMISED.lua 2>/dev/null | head -n 120 || true
+            echo "### Tool output"
+            cat unpromised.log 2>/dev/null || true
+          } > VALIDATION_REPORT.txt
+      - name: Upload the actual Lua output
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Xeon-Wallhop-Depth-Guarded-Lift
+          name: Xeon-Wallhop-UnPromised-Result
           path: |
             source.lua
-            Xeon_Wallhop_Horizontal_DEPTH_GUARDED.lua
-            depth_guard_lift.log
+            source.sha256
+            Xeon_Wallhop_Horizontal_UNPROMISED.lua
+            unpromised.log
+            VALIDATION_REPORT.txt
           if-no-files-found: warn
           retention-days: 7
