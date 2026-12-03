@@ -1,0 +1,61 @@
+name: Xeon Wallhop UnPromised static lift
+
+on:
+  create:
+
+permissions:
+  contents: read
+
+jobs:
+  deobfuscate:
+    if: github.event.ref_type == 'branch' && github.event.ref == 'tmp-xeon-unpromised'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+      - name: Download target and UnPromised
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 "https://raw.githubusercontent.com/Xe9n/Xeon-Wallhop-horizontal/main/Xeon%20Wallhop%20Horizontal.lua" -o source.lua
+          git clone --depth 1 https://github.com/hutaoshusband/UnPromised.git unpromised
+          sha256sum source.lua > source.sha256
+      - name: Detect layers and statically lift VM
+        id: lift
+        continue-on-error: true
+        run: |
+          lua5.1 unpromised/src/cli.lua --info source.lua Xeon_Wallhop_Horizontal_UNPROMISED.lua > unpromised.log 2>&1
+          test -s Xeon_Wallhop_Horizontal_UNPROMISED.lua
+      - name: Syntax and structure checks
+        if: always()
+        run: |
+          {
+            echo "### Source and result sizes"
+            wc -c source.lua Xeon_Wallhop_Horizontal_UNPROMISED.lua 2>/dev/null || true
+            echo
+            echo "### Output scan"
+            if [ -f Xeon_Wallhop_Horizontal_UNPROMISED.lua ]; then
+              grep -nE 'while [A-Za-z_][A-Za-z0-9_]* do|if [A-Za-z_][A-Za-z0-9_]* == [0-9]+ then' Xeon_Wallhop_Horizontal_UNPROMISED.lua | head -n 30 || true
+              echo
+              grep -nE 'GetService|UserInputService|Humanoid|wallhop|Wallhop|CFrame|Vector3|Enum\.' Xeon_Wallhop_Horizontal_UNPROMISED.lua | head -n 80 || true
+            fi
+            echo
+            echo "### UnPromised log"
+            cat unpromised.log 2>/dev/null || true
+          } > VALIDATION_REPORT.txt
+      - name: Upload deobfuscated file and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xeon-Wallhop-UnPromised-Lift
+          path: |
+            source.lua
+            source.sha256
+            Xeon_Wallhop_Horizontal_UNPROMISED.lua
+            unpromised.log
+            VALIDATION_REPORT.txt
+          if-no-files-found: warn
+          retention-days: 7
