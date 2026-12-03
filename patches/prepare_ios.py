@@ -218,7 +218,7 @@ targets:
     deploymentTarget: "15.0"
     sources:
       - path: Sources
-      - path: ../../upstream/api-dump.json
+      - path: ../api-dump.json
         buildPhase: resources
     settings:
       base:
@@ -235,7 +235,7 @@ targets:
         CLANG_ENABLE_MODULES: YES
         LIBRARY_SEARCH_PATHS:
           - "$(inherited)"
-          - "$(PROJECT_DIR)/../../upstream/target/aarch64-apple-ios/release"
+          - "$(PROJECT_DIR)/../target/aarch64-apple-ios/release"
         OTHER_LDFLAGS:
           - "$(inherited)"
           - "-lrustudio_ios"
