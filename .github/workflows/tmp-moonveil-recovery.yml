@@ -410,6 +410,35 @@ jobs:
           Path("../analysis/full_ast_report.json").write_text(json.dumps(report, indent=2))
           print(json.dumps(report, indent=2))
           PY
+      - name: Map bootstrap function slots to export names
+        shell: bash
+        run: |
+          cd moonveil-toolkit
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from moonveil.decoder import decode
+          from moonveil.cfg import expr
+          raw = Path("../script-source/RuthlessHub").read_bytes()
+          d = decode(raw, seconds=180)
+          call = d.ast["body"][0]["arguments"][0]
+          table = call["base"]["base"]
+          name_fields = call["arguments"][0]["fields"]
+          names = [f["value"]["value"] for f in name_fields if f["type"] == "TableValue"]
+          rows = []
+          index = 0
+          for field in table["fields"]:
+              if field["type"] == "TableValue":
+                  index += 1
+                  name = names[index-1] if index <= len(names) else f"slot_{index}"
+                  value = field["value"]
+                  params = value.get("parameters", []) if value.get("type") == "FunctionDeclaration" else []
+                  params = [p.get("name", p.get("type")) for p in params]
+                  src = expr(value)
+                  rows.append({"slot":index,"export":name,"node_type":value.get("type"),"params":params,"source_head":src[:1800]})
+          Path("../analysis/bootstrap_map.json").write_text(json.dumps(rows,indent=2))
+          print(json.dumps([{"slot":r["slot"],"export":r["export"],"type":r["node_type"],"params":r["params"],"head":r["source_head"][:250]} for r in rows],indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
