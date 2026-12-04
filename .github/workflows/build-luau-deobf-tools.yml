@@ -23,13 +23,14 @@ jobs:
           cp luau-tools-src/deobf/bin/luau package/Deobfuscator/deobf/bin/luau
           cp luau-tools-src/deobf/bin/luau-ast package/Deobfuscator/deobf/bin/luau-ast
           chmod +x package/Deobfuscator/deobf/bin/luau package/Deobfuscator/deobf/bin/luau-ast
-          package/Deobfuscator/deobf/bin/luau --version
-          package/Deobfuscator/deobf/bin/luau-ast --help >/dev/null
+          printf 'print("Luau runtime ready")\n' > smoke.luau
+          package/Deobfuscator/deobf/bin/luau smoke.luau | grep -q "Luau runtime ready"
+          package/Deobfuscator/deobf/bin/luau-ast smoke.luau > ast.json
+          grep -q '"root"' ast.json
       - name: Assemble one self-contained toolkit archive
         run: |
           cp -a deobf-src/Deobfuscator/deobf/. package/Deobfuscator/deobf/
           mkdir -p package/Deobfuscator
-          cp luau-tools-src/deobf/VERSION.txt package/Deobfuscator/deobf/bin/VERSION.txt || true
           cp deobf-src/Deobfuscator/LURAPH.md package/Deobfuscator/LURAPH.md
           printf '%s\n' 'Luraph v14.7 / v14.8 / v14.9 deobfuscator' 'Linux Luau + AST tools included.' 'The input script is not part of this package.' > package/README.txt
           (cd package && sha256sum Deobfuscator/deobf/bin/luau Deobfuscator/deobf/bin/luau-ast > SHA256SUMS)
