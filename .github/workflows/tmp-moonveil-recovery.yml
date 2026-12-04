@@ -272,22 +272,14 @@ jobs:
           p.write_text(s)
 
           pipeline = Path("moonveil-toolkit/moonveil/pipeline.py")
+          import re
           ps = pipeline.read_text()
-          needle = "        if name not in decoded.exports:\\n            raise Unsupported("
-          replacement = """        if name not in decoded.exports:
-                      export_names = ",".join(sorted(decoded.exports))
-                      context_names = ",".join(sorted(
-                          k.decode("ascii", "replace") if isinstance(k, bytes) else repr(k)
-                          for k in decoded.context.fields
-                      ))
-                      raise Unsupported(
-                          "Missing export=" + name + "; exports=[" + export_names
-                          + "]; context=[" + context_names + "]"
-                      )
-          """
-          if needle not in ps:
-              raise SystemExit("Pipeline missing-export insertion point not found")
-          pipeline.write_text(ps.replace(needle, replacement, 1))
+          pattern = r'raise Unsupported\(\s*"Runtime still references an initialized decoder/unknown export: "\s*\+\s*name\s*\)'
+          replacement = 'raise Unsupported("Missing export=" + name + "; exports=[" + ",".join(sorted(decoded.exports)) + "]; context=[" + ",".join(sorted(repr(k) for k in decoded.context.fields)) + "]")'
+          ps, count = re.subn(pattern, replacement, ps, count=1)
+          if count != 1:
+              raise SystemExit("Pipeline missing-export diagnostic regex did not match")
+          pipeline.write_text(ps)
           print("Applied bounded metatable and Lua-standard-library support.")
           PY
           python patch.py
