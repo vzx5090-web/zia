@@ -721,10 +721,19 @@ jobs:
           if [ -f ../analysis/report.json ]; then cat ../analysis/report.json; fi
           echo "=== OUTPUTS ==="
           find ../analysis -maxdepth 3 -type f -printf '%p %s bytes\\n' 2>/dev/null | sort
+      - name: Analyze linked Launcher.lua source
+        shell: bash
+        run: |
+          cd moonveil-toolkit
+          python -m moonveil analyze ../source-repo/Launcher.lua -o ../analysis_launcher --seconds 180 || true
+          echo "=== LAUNCHER REPORT ==="
+          if [ -f ../analysis_launcher/report.json ]; then cat ../analysis_launcher/report.json; fi
+          echo "=== LAUNCHER OUTPUTS ==="
+          find ../analysis_launcher -maxdepth 3 -type f -printf '%p %s bytes\\n' 2>/dev/null | sort
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ruthlesshub-deobfuscation-analysis
-          path: analysis/
+          path: |\n            analysis/\n            analysis_launcher/
           if-no-files-found: warn
           retention-days: 2
