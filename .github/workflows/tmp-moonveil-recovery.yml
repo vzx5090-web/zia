@@ -243,7 +243,7 @@ jobs:
           )
           # Extra scalar helpers frequently used by bootstrap code.
           rep(
-              '        add("select",\n',
+              '        add(\n            "select",\n',
               '''        add("tostring", lambda v: (self.as_string(v),))
                   add("tonumber", lambda v, base=10: (self._tonumber(v, base),))
                   add("rawget", lambda t, k: (t.get(k) if isinstance(t, Table) else None,))
