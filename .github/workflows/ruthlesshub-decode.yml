@@ -540,7 +540,6 @@ jobs:
           )
           decoder_path = Path("moonveil-toolkit/moonveil/decoder.py")
           decoder_source = decoder_path.read_text()
-          decoder_marker = "    return Decoded("
           decoder_insert = "\n".join([
               "    old_functions = [node for node in walk(ast) if node.get('type') == 'FunctionDeclaration']",
               "    new_functions = [node for node in walk(decoded_ast) if node.get('type') == 'FunctionDeclaration']",
@@ -557,14 +556,15 @@ jobs:
               "            if mapped is not None:",
               "                exports[export_name] = copy.deepcopy(mapped)",
           ])
-          if decoder_marker not in decoder_source:
-              raise SystemExit("Decoder return insertion point missing")
-          decoder_source = decoder_source.replace(decoder_marker, decoder_insert + "\n" + decoder_marker, 1)
-          decoder_path.write_text(decoder_source)
+          decoder_at = decoder_source.rfind("    return Decoded(")
+          if decoder_at < 0:
+              raise SystemExit("Decoder return insertion point missing; tail=" + repr(decoder_source[-100:]))
+          decoder_source = decoder_source[:decoder_at] + decoder_insert + "\n" + decoder_source[decoder_at:]
+          decoder_path.write_text(decoder_source)          decoder_path.write_text(decoder_source)
           pipeline_path = Path("moonveil-toolkit/moonveil/pipeline.py")
           pipeline_source = pipeline_path.read_text()
           pipeline_needle = "                    body = Structurer(graph).emit()"
-          pipeline_replacement = "\\n".join([
+          pipeline_replacement = "\n".join([
               "                    try:",
               "                        body = Structurer(graph).emit()",
               "                    except Unsupported as error:",
