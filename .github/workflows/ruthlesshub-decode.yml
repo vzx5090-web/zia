@@ -295,6 +295,42 @@ jobs:
                       raise LuaError(str(message))
                   return (value,)
 
+              def _tonumber(self, value, base=10):
+                  if value is None or isinstance(value, bool):
+                      return (None,)
+                  if isinstance(value, (int, float)):
+                      return (float(value),)
+                  if not isinstance(value, bytes):
+                      return (None,)
+                  try:
+                      text = value.strip().decode("ascii")
+                      radix = int(base)
+                      number = int(text, 0) if radix == 10 and text.lower().startswith(("0x", "+0x", "-0x")) else (int(text, radix) if radix != 10 else float(text))
+                      return (float(number),)
+                  except (ValueError, TypeError, OverflowError, UnicodeDecodeError):
+                      return (None,)
+
+              def _tostring(self, value):
+                  if value is None:
+                      return (b"nil",)
+                  if value is True:
+                      return (b"true",)
+                  if value is False:
+                      return (b"false",)
+                  if isinstance(value, bytes):
+                      return (value,)
+                  if isinstance(value, (int, float)):
+                      return (self.as_string(value),)
+                  if isinstance(value, Table):
+                      if isinstance(value.metatable, Table):
+                          method = value.metatable.get(b"__tostring")
+                          if isinstance(method, (Closure, Builtin)):
+                              result = self.call(method, (value,))
+                              if result and isinstance(result[0], bytes):
+                                  return (result[0],)
+                      return (b"table",)
+                  return (b"function",)
+
               def _builtins(self):
               """,
               "bounded helper methods"
@@ -485,45 +521,8 @@ jobs:
               """add("assert", self._assert)""",
               """
               add("assert", self._assert)
-
-              def tonumber(value, base=10):
-                  if value is None or isinstance(value, bool):
-                      return (None,)
-                  if isinstance(value, (int, float)):
-                      return (float(value),)
-                  if not isinstance(value, bytes):
-                      return (None,)
-                  try:
-                      text = value.strip().decode("ascii")
-                      radix = int(base)
-                      number = int(text, radix) if radix != 10 else float(text)
-                      return (float(number),)
-                  except (ValueError, TypeError, OverflowError, UnicodeDecodeError):
-                      return (None,)
-
-              def tostring(value):
-                  if value is None:
-                      return b"nil"
-                  if value is True:
-                      return b"true"
-                  if value is False:
-                      return b"false"
-                  if isinstance(value, bytes):
-                      return value
-                  if isinstance(value, (int, float)):
-                      return self.as_string(value)
-                  if isinstance(value, Table):
-                      if isinstance(value.metatable, Table):
-                          method = value.metatable.get(b"__tostring")
-                          if isinstance(method, (Closure, Builtin)):
-                              result = self.call(method, (value,))
-                              if result and isinstance(result[0], bytes):
-                                  return result[0]
-                      return b"table"
-                  return b"function"
-
-              add("tonumber", tonumber)
-              add("tostring", lambda value: (tostring(value),))
+              add("tonumber", self._tonumber)
+              add("tostring", self._tostring)
               """,
               "tonumber and tostring"
           )
