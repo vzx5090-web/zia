@@ -538,12 +538,30 @@ jobs:
               '\n        add("assert", self._assert)\n        add("tonumber", self._tonumber)\n        add("tostring", self._tostring)',
               1
           )
+          decoder_path = Path("moonveil-toolkit/moonveil/decoder.py")
+          decoder_source = decoder_path.read_text()
+          decoder_marker = "    replacements = []\\n    records = []\\n    seen = {}"
+          decoder_replacement = """    for export_key, export_value in context.fields.items():
+                  if isinstance(export_key, bytes):
+                      try:
+                          export_name = export_key.decode("ascii")
+                      except UnicodeDecodeError:
+                          continue
+                      if export_name.isidentifier() and export_name not in exports and isinstance(export_value, Closure):
+                          exports[export_name] = copy.deepcopy(export_value.node)
+              replacements = []
+              records = []
+              seen = {}"""
+          if decoder_marker not in decoder_source:
+              raise SystemExit("Decoder export reconstruction insertion point missing")
+          decoder_source = decoder_source.replace(decoder_marker, decoder_replacement, 1)
+          decoder_path.write_text(decoder_source)
           p.write_text(source)
           print("MoonVeil static interpreter patched successfully")
           PY
           python patch_decoder.py
           nl -ba moonveil-toolkit/moonveil/staticlua.py | sed -n '700,740p'
-          python -m py_compile moonveil-toolkit/moonveil/staticlua.py
+          python -m py_compile moonveil-toolkit/moonveil/staticlua.py moonveil-toolkit/moonveil/decoder.py
       - name: Analyze source statically without executing Roblox code
         shell: bash
         run: |
