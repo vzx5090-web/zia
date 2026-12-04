@@ -734,6 +734,8 @@ jobs:
         if: always()
         with:
           name: ruthlesshub-deobfuscation-analysis
-          path: |\n            analysis/\n            analysis_launcher/
+          path: |
+            analysis/
+            analysis_launcher/
           if-no-files-found: warn
           retention-days: 2
