@@ -533,6 +533,11 @@ jobs:
               "preserve getfenv registration"
           )
 
+          source = source.replace(
+              '\\nadd("assert", self._assert)\\nadd("tonumber", self._tonumber)\\nadd("tostring", self._tostring)',
+              '\\n        add("assert", self._assert)\\n        add("tonumber", self._tonumber)\\n        add("tostring", self._tostring)',
+              1
+          )
           p.write_text(source)
           print("MoonVeil static interpreter patched successfully")
           PY
