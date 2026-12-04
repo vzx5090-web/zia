@@ -275,7 +275,7 @@ jobs:
           import re
           ps = pipeline.read_text()
           pattern = r'raise Unsupported\(\s*"Runtime still references an initialized decoder/unknown export: "\s*\+\s*name\s*\)'
-          replacement = 'raise Unsupported("Missing export=" + name + "; value_type=" + type(decoded.context.get(name.encode("ascii"))).__name__ + "; source=" + (expr(decoded.context.get(name.encode("ascii")).node)[:4000] if isinstance(decoded.context.get(name.encode("ascii")), Closure) else "not-a-closure"))'
+          replacement = 'raise Unsupported("Missing export=" + name + "; value_type=" + type(decoded.context.get(name.encode("ascii"))).__name__ + "; captures=" + repr({str(k): (type(v).__name__, repr(v)[:120]) for k,v in decoded.context.get(name.encode("ascii")).env.values.items()}) + "; parent=" + repr({str(k): (type(v).__name__, repr(v)[:120]) for k,v in decoded.context.get(name.encode("ascii")).env.parent.values.items()} if decoded.context.get(name.encode("ascii")).env.parent else {}) + "; source=" + (expr(decoded.context.get(name.encode("ascii")).node)[:4000] if isinstance(decoded.context.get(name.encode("ascii")), Closure) else "not-a-closure"))'
           ps, count = re.subn(pattern, replacement, ps, count=1)
           if count != 1:
               raise SystemExit("Pipeline missing-export diagnostic regex did not match")
