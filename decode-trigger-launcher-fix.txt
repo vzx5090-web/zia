@@ -1,0 +1,1 @@
+Trigger Launcher.lua analysis after workflow syntax fix.
