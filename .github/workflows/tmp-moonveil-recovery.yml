@@ -364,10 +364,10 @@ jobs:
               transformed = transform(decoded.ast)
               transformed = clean(transformed)
               source_text = (
-                  "-- MoonVeil 2.0.26 full-AST recovery; generated from decoded constants.\\n"
-                  "-- Dispatcher loops are structured only when graph coverage is complete.\\n"
-                  "-- Remaining VM/state-machine code is preserved, not deleted.\\n"
-                  "-- Not runtime-equivalence verified.\\n"
+                  "-- MoonVeil 2.0.26 full-AST recovery; generated from decoded constants.\n"
+                  "-- Dispatcher loops are structured only when graph coverage is complete.\n"
+                  "-- Remaining VM/state-machine code is preserved, not deleted.\n"
+                  "-- Not runtime-equivalence verified.\n"
                   + block(transformed.get("body", []))
                   + "\\n"
               )
@@ -389,6 +389,27 @@ jobs:
           python -m moonveil analyze ../script-source/RuthlessHub -o ../analysis --seconds 180 || true
           if [ -f ../analysis/report.json ]; then cat ../analysis/report.json; fi
           find ../analysis -maxdepth 3 -type f -printf '%p %s bytes\\n' 2>/dev/null | sort
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from moonveil.decoder import decode
+          from moonveil.pipeline import recover_full_ast
+          raw = Path("../script-source/RuthlessHub").read_bytes()
+          decoded = decode(raw, seconds=180)
+          source, graphs, issues = recover_full_ast(decoded)
+          out = Path("../analysis/RuthlessHub_Deobfuscated.lua")
+          out.write_bytes(source)
+          report = {
+              "input_sha256": "8e3c358b04788afdf151b46fef1bc17c5fa716d1b9000dcc10628668123ed4a6",
+              "constants_decoded": len(decoded.constants),
+              "dispatcher_functions_structured": len(graphs),
+              "dispatcher_issues": issues,
+              "output_bytes": len(source),
+              "runtime_verified": False
+          }
+          Path("../analysis/full_ast_report.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
