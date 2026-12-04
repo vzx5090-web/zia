@@ -1,0 +1,1 @@
+Trigger linked Launcher.lua static analysis.
