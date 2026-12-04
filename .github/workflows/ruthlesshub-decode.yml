@@ -1,0 +1,431 @@
+name: Temporary RuthlessHub MoonVeil recovery
+on:
+  push:
+    branches:
+      - tmp/ruthlesshub-moonveil-fix-20261204
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout isolated work branch
+        uses: actions/checkout@v4
+      - name: Fetch MoonVeil analyzer and exact source
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/Nonition/MoonveilDeobfuscator.git moonveil-toolkit
+          git clone --depth 1 https://github.com/ValuesScripts/ValueScript.git source-repo
+          sha256sum source-repo/RuthlessHub
+          wc -c source-repo/RuthlessHub
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Extend the bounded decoder for MoonVeil VM semantics
+        shell: bash
+        run: |
+          cat > patch_decoder.py <<'PY'
+          from pathlib import Path
+
+          p = Path("moonveil-toolkit/moonveil/staticlua.py")
+          s = p.read_text()
+
+          def rep(old, new, label):
+              global s
+              if old not in s:
+                  raise SystemExit("Missing patch point: " + label)
+              s = s.replace(old, new, 1)
+
+          rep(
+              "import re\nimport time\n",
+              "import re\nimport time\nimport struct\n",
+              "struct import"
+          )
+
+          rep(
+              "    def __init__(self):\n        self.fields = {}\n",
+              "    def __init__(self):\n        self.fields = {}\n        self.metatable = None\n",
+              "Table metatable slot"
+          )
+
+          rep(
+              'class Broke(Exception):\n    """Internal loop-control signal."""\n',
+              'class Broke(Exception):\n    """Internal loop-control signal."""\n\n\nclass LuaError(Exception):\n    """Guest Lua error handled by pcall."""\n',
+              "LuaError class"
+          )
+
+          old_lookup = '''    def lookup(self, obj, k):
+                  if isinstance(obj, Table):
+                      return obj.get(k)
+                  if isinstance(obj, bytes):
+                      return self.strings.get(k)
+                  if isinstance(obj, RuntimeEnvironment):
+                      raise Unsupported("Decoder attempted to read the payload environment")
+                  raise Unsupported("Unsupported indexing during pure evaluation")
+          '''
+          new_lookup = '''    def lookup(self, obj, k, depth=0):
+                  if isinstance(obj, Table):
+                      value = obj.get(k)
+                      if value is not None:
+                          return value
+                      if depth >= 32 or not isinstance(obj.metatable, Table):
+                          return None
+                      indexer = obj.metatable.get(b"__index")
+                      if isinstance(indexer, Table):
+                          return self.lookup(indexer, k, depth + 1)
+                      if isinstance(indexer, (Closure, Builtin)):
+                          result = self.call(indexer, (obj, k))
+                          return result[0] if result else None
+                      return None
+                  if isinstance(obj, bytes):
+                      return self.strings.get(k)
+                  if isinstance(obj, RuntimeEnvironment):
+                      if isinstance(k, bytes):
+                          try:
+                              name = k.decode("ascii")
+                          except UnicodeDecodeError:
+                              name = ""
+                          if name in self.env.values:
+                              return self.env.get(name)
+                      raise Unsupported("Disallowed payload environment key: " + repr(k))
+                  raise Unsupported("Unsupported indexing during pure evaluation")
+          '''
+          rep(old_lookup, new_lookup, "metatable-aware lookup")
+
+          rep(
+              "    def exprlist(self, nodes, env):\n",
+              '''    def assign(self, obj, k, value, depth=0):
+                  if not isinstance(obj, Table):
+                      raise Unsupported("Decoder attempted an external write")
+                  if depth >= 32:
+                      raise Unsupported("Metatable __newindex recursion limit")
+                  if obj.get(k) is not None or not isinstance(obj.metatable, Table):
+                      obj.put(k, value)
+                      return
+                  newindex = obj.metatable.get(b"__newindex")
+                  if isinstance(newindex, Table):
+                      self.assign(newindex, k, value, depth + 1)
+                  elif isinstance(newindex, (Closure, Builtin)):
+                      self.call(newindex, (obj, k, value))
+                  else:
+                      obj.put(k, value)
+
+              def exprlist(self, nodes, env):
+          ''',
+              "metatable assignment helper"
+          )
+
+          rep(
+              '                refs[i][1].put(refs[i][2], value)',
+              '                self.assign(refs[i][1], refs[i][2], value)',
+              "metatable assignment use"
+          )
+
+          rep(
+              '        if isinstance(fn, Builtin):\n            return tuple(fn.fn(*args))\n        if not isinstance(fn, Closure):',
+              '''        if isinstance(fn, Builtin):
+                      return tuple(fn.fn(*args))
+                  if isinstance(fn, Table) and isinstance(fn.metatable, Table):
+                      call_method = fn.metatable.get(b"__call")
+                      if isinstance(call_method, (Closure, Builtin)):
+                          return self.call(call_method, (fn,) + tuple(args))
+                  if not isinstance(fn, Closure):''',
+              "table __call"
+          )
+
+          rep(
+              '        if isinstance(obj, RuntimeEnvironment):\n                      if isinstance(k, bytes):',
+              '        if isinstance(obj, RuntimeEnvironment):\n                      if isinstance(k, bytes):',
+              "environment whitelist"
+          )
+
+          rep(
+              '        add("getfenv", lambda *args: (self.runtime,))\n',
+              '''        add("getfenv", lambda *args: (self.runtime,))
+                  add("pcall", self._pcall)
+                  add("xpcall", self._xpcall)
+                  add("error", self._lua_error)
+                  add("setmetatable", self._setmetatable)
+                  add("rawget", lambda value, k: (value.get(k) if isinstance(value, Table) else self._bad_table("rawget"),))
+                  add("rawset", self._rawset)
+                  add("rawequal", lambda a, b: (a is b if isinstance(a, (Table, Closure, Builtin)) or isinstance(b, (Table, Closure, Builtin)) else a == b,))
+                  add("assert", self._assert)
+          ''',
+              "safe global functions"
+          )
+
+          rep(
+              '        add("getmetatable", lambda v: (None,))',
+              '''        add("getmetatable", lambda v: ((v.metatable.get(b"__metatable") if v.metatable.get(b"__metatable") is not None else v.metatable) if isinstance(v, Table) and isinstance(v.metatable, Table) else (v.metatable if isinstance(v, Table) else None),))''',
+              "getmetatable"
+          )
+
+          rep(
+              '        def unsupported_iterator(*args):\n            raise Unsupported("Pure generic iteration is not supported")\n\n        add("pairs", unsupported_iterator)\n        add("ipairs", unsupported_iterator)\n',
+              '''        def next_item(value, control=None):
+                      if not isinstance(value, Table):
+                          raise Unsupported("next expects an interpreter table")
+                      keys = list(value.fields.keys())
+                      current = key(control) if control is not None else None
+                      pos = 0 if control is None else (keys.index(current) + 1 if current in keys else len(keys))
+                      if pos >= len(keys):
+                          return ()
+                      item_key = keys[pos]
+                      if isinstance(item_key, tuple) and len(item_key) == 2 and item_key[0] == "boolean":
+                          item_key = item_key[1]
+                      return (item_key, value.fields[keys[pos]])
+
+                  def pairs(value):
+                      if not isinstance(value, Table):
+                          raise Unsupported("pairs expects an interpreter table")
+                      return (Builtin("pairs.iterator", next_item), value, None)
+
+                  def ipairs(value):
+                      if not isinstance(value, Table):
+                          raise Unsupported("ipairs expects an interpreter table")
+                      def iterator(state, control=None):
+                          index = 1 if control is None else int(self.number(control)) + 1
+                          item = state.get(float(index))
+                          return () if item is None else (float(index), item)
+                      return (Builtin("ipairs.iterator", iterator), value, None)
+
+                  add("next", next_item)
+                  add("pairs", pairs)
+                  add("ipairs", ipairs)
+          ''',
+              "pairs and ipairs"
+          )
+
+          rep(
+              '        elif t == "ForNumericStatement":',
+              '''        elif t == "ForGenericStatement":
+                      values = self.exprlist(s["iterators"], env)
+                      if not values:
+                          raise Unsupported("Generic for has no iterator")
+                      iterator = values[0]
+                      state = values[1] if len(values) > 1 else None
+                      control = values[2] if len(values) > 2 else None
+                      if isinstance(iterator, Table) and isinstance(iterator.metatable, Table):
+                          iter_method = iterator.metatable.get(b"__iter")
+                          if isinstance(iter_method, (Closure, Builtin)):
+                              iter_values = self.call(iter_method, (iterator,))
+                              iterator = iter_values[0] if iter_values else None
+                              state = iter_values[1] if len(iter_values) > 1 else None
+                              control = iter_values[2] if len(iter_values) > 2 else None
+                      if not isinstance(iterator, (Closure, Builtin)):
+                          raise Unsupported("Unsupported generic iterator")
+                      for _ in range(200000):
+                          result = self.call(iterator, (state, control))
+                          if not result or result[0] is None:
+                              break
+                          control = result[0]
+                          local = Env(env)
+                          for pos, variable in enumerate(s["variables"]):
+                              local.values[variable["name"]] = result[pos] if pos < len(result) else None
+                          try:
+                              self.block(s["body"], local)
+                          except Broke:
+                              break
+                      else:
+                          raise Unsupported("Generic iterator step limit exceeded")
+                  elif t == "ForNumericStatement":''',
+              "generic for loop"
+          )
+
+          rep(
+              '                result = v.length()\n',
+              '                result = v.length()\n',
+              "table length anchor"
+          ) if '                result = v.length()\n' in s else None
+
+          rep(
+              "    def _builtins(self):\n",
+              '''    def _bad_table(self, name):
+                  raise Unsupported(name + " expects an interpreter table")
+
+              def _pcall(self, fn, *args):
+                  try:
+                      return (True,) + self.call(fn, args)
+                  except LuaError as exc:
+                      return (False, str(exc).encode("utf-8", "replace"))
+
+              def _xpcall(self, fn, handler, *args):
+                  try:
+                      return (True,) + self.call(fn, args)
+                  except LuaError as exc:
+                      message = str(exc).encode("utf-8", "replace")
+                      try:
+                          handled = self.call(handler, (message,))
+                          return (False,) + handled
+                      except LuaError as nested:
+                          return (False, str(nested).encode("utf-8", "replace"))
+
+              @staticmethod
+              def _lua_error(message=None, level=1):
+                  if isinstance(message, bytes):
+                      message = message.decode("utf-8", "replace")
+                  raise LuaError("error" if message is None else str(message))
+
+              @staticmethod
+              def _setmetatable(value, metatable):
+                  if not isinstance(value, Table):
+                      raise Unsupported("setmetatable is restricted to interpreter tables")
+                  if metatable is not None and not isinstance(metatable, Table):
+                      raise Unsupported("setmetatable expects a table or nil")
+                  value.metatable = metatable
+                  return (value,)
+
+              @staticmethod
+              def _rawset(value, k, item):
+                  if not isinstance(value, Table):
+                      raise Unsupported("rawset expects an interpreter table")
+                  value.put(k, item)
+                  return (value,)
+
+              @staticmethod
+              def _assert(value, message=b"assertion failed"):
+                  if value is None or value is False:
+                      raise LuaError(message.decode("utf-8", "replace") if isinstance(message, bytes) else str(message))
+                  return (value,)
+
+              def _builtins(self):
+          ''',
+              "bounded metatable and protected-call helpers"
+          )
+
+          rep(
+              '        self.env.values.update(string=self.strings, bit32=bits, math=maths)\n',
+              '''        tables = self.table()
+                  self.env.values.update(string=self.strings, bit32=bits, math=maths, table=tables)
+
+                  def concat(values, sep=b"", first=1, last=None):
+                      if not isinstance(values, Table):
+                          raise Unsupported("table.concat expects a table")
+                      sep = b"" if sep is None else self.as_string(sep)
+                      begin = int(self.number(first))
+                      end = int(self.number(last)) if last is not None else int(values.length())
+                      parts = []
+                      total = 0
+                      for index in range(begin, end + 1):
+                          part = self.as_string(values.get(float(index)))
+                          total += len(part)
+                          if total > self.max_string:
+                              raise Unsupported("table.concat output exceeds string limit")
+                          parts.append(part)
+                      total += len(sep) * max(0, len(parts) - 1)
+                      if total > self.max_string:
+                          raise Unsupported("table.concat output exceeds string limit")
+                      return (self.bounded(sep.join(parts)),)
+
+                  def table_unpack(values, first=1, last=None):
+                      if not isinstance(values, Table):
+                          raise Unsupported("table.unpack expects a table")
+                      begin = int(self.number(first))
+                      end = int(self.number(last)) if last is not None else int(values.length())
+                      if end - begin > 100000:
+                          raise Unsupported("table.unpack result limit exceeded")
+                      return tuple(values.get(float(i)) for i in range(begin, end + 1))
+
+                  def table_insert(values, *args):
+                      if not isinstance(values, Table):
+                          raise Unsupported("table.insert expects a table")
+                      if len(args) == 1:
+                          pos = int(values.length()) + 1
+                          item = args[0]
+                      elif len(args) == 2:
+                          pos = int(self.number(args[0]))
+                          item = args[1]
+                      else:
+                          raise Unsupported("table.insert argument count")
+                      end = int(values.length())
+                      if end >= 100000:
+                          raise Unsupported("table.insert table limit exceeded")
+                      for i in range(end, pos - 1, -1):
+                          values.put(float(i + 1), values.get(float(i)))
+                      values.put(float(pos), item)
+                      return ()
+
+                  def string_unpack(fmt, data, pos=1):
+                      if not isinstance(fmt, bytes) or not isinstance(data, bytes):
+                          raise Unsupported("string.unpack expects byte strings")
+                      order = ">"
+                      i = 0
+                      offset = int(self.number(pos)) - 1
+                      values = []
+                      while i < len(fmt):
+                          ch = fmt[i:i+1]
+                          if ch in (b">", b"<", b"="):
+                              order = ">" if ch == b">" else "<" if ch == b"<" else "="
+                              i += 1
+                              continue
+                          if ch == b"!":
+                              i += 1
+                              while i < len(fmt) and fmt[i:i+1].isdigit():
+                                  i += 1
+                              continue
+                          if ch == b" ":
+                              i += 1
+                              continue
+                          if ch not in (b"I", b"i", b"c"):
+                              raise Unsupported("Unsupported string.unpack format: " + repr(ch))
+                          i += 1
+                          j = i
+                          while j < len(fmt) and fmt[j:j+1].isdigit():
+                              j += 1
+                          width = int(fmt[i:j] or b"1")
+                          i = j
+                          if ch == b"c":
+                              chunk = data[offset:offset+width]
+                              if len(chunk) != width:
+                                  raise Unsupported("string.unpack out of range")
+                              values.append(chunk)
+                              offset += width
+                              continue
+                          if width not in (1, 2, 4, 8):
+                              raise Unsupported("Unsupported string.unpack integer width")
+                          code = {1: "B", 2: "H", 4: "I", 8: "Q"}[width]
+                          if ch == b"i":
+                              code = code.lower()
+                          try:
+                              value = struct.unpack_from(order + code, data, offset)[0]
+                          except struct.error as exc:
+                              raise Unsupported("string.unpack out of range") from exc
+                          values.append(float(value))
+                          offset += width
+                      values.append(float(offset + 1))
+                      return tuple(values)
+
+                  tables.put(b"concat", builtin("table.concat", concat))
+                  tables.put(b"unpack", builtin("table.unpack", table_unpack))
+                  tables.put(b"insert", builtin("table.insert", table_insert))
+                  tables.put(b"pack", builtin("table.pack", lambda *values: (self._pack(values),)))
+                  self.strings.put(b"unpack", builtin("string.unpack", string_unpack))
+          ''',
+              "table and string standard-library functions"
+          )
+
+          p.write_text(s)
+          print("Applied bounded MoonVeil VM support patch.")
+          PY
+          python patch_decoder.py
+          python -m py_compile moonveil-toolkit/moonveil/staticlua.py
+      - name: Analyze source statically without executing Roblox code
+        shell: bash
+        run: |
+          cd moonveil-toolkit
+          python -m moonveil analyze ../source-repo/RuthlessHub -o ../analysis --seconds 180 || true
+          echo "=== REPORT ==="
+          if [ -f ../analysis/report.json ]; then cat ../analysis/report.json; fi
+          echo "=== OUTPUTS ==="
+          find ../analysis -maxdepth 3 -type f -printf '%p %s bytes\\n' 2>/dev/null | sort
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ruthlesshub-deobfuscation-analysis
+          path: analysis/
+          if-no-files-found: warn
+          retention-days: 2
