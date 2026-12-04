@@ -280,6 +280,104 @@ jobs:
           if count != 1:
               raise SystemExit("Pipeline missing-export diagnostic regex did not match")
           pipeline.write_text(ps)
+          full_recovery = r'''
+          def recover_full_ast(decoded):
+              from .front import Unsupported, parse
+              from .cfg import block
+              from .structure import Structurer
+
+              graphs = {}
+              issues = {}
+              counter = [0]
+
+              def transform(node):
+                  if isinstance(node, list):
+                      return [transform(item) for item in node]
+                  if not isinstance(node, dict):
+                      return node
+                  result = {
+                      key: transform(value)
+                      for key, value in node.items()
+                      if key not in ("range", "loc")
+                  }
+                  if result.get("type") != "FunctionDeclaration":
+                      return result
+
+                  counter[0] += 1
+                  ident = result.get("identifier")
+                  if isinstance(ident, dict):
+                      name = ident.get("name") or "anonymous"
+                  else:
+                      name = "anonymous"
+                  label = f"{name}_{counter[0]}"
+
+                  body = result.get("body", [])
+                  loops = [
+                      stmt for stmt in body
+                      if stmt.get("type") in ("WhileStatement", "RepeatStatement")
+                  ]
+                  candidates = []
+                  for loop in loops:
+                      loop_body = loop.get("body", [])
+                      condition = (
+                          loop_body[0].get("clauses", [{}])[0].get("condition", {})
+                          if loop_body and loop_body[0].get("type") == "IfStatement"
+                          else {}
+                      )
+                      if (
+                          condition.get("type") == "BinaryExpression"
+                          and condition.get("left", {}).get("type") == "Identifier"
+                          and condition.get("right", {}).get("type") == "NumericLiteral"
+                      ):
+                          candidates.append(loop)
+
+                  if not candidates:
+                      return result
+                  if len(loops) != 1 or len(candidates) != 1:
+                      issues[label] = "multiple or ambiguous dispatcher loops; kept original"
+                      return result
+
+                  loop = candidates[0]
+                  expected = loop.get("type") == "WhileStatement"
+                  condition = loop.get("condition", {})
+                  if not (
+                      condition.get("type") == "BooleanLiteral"
+                      and condition.get("value") == expected
+                  ):
+                      issues[label] = "non-constant loop condition; kept original"
+                      return result
+
+                  try:
+                      graph = build_graph(result)
+                      if graph is None:
+                          raise Unsupported("dispatcher graph could not be extracted")
+                      structured = Structurer(graph).emit()
+                      result["body"] = structured
+                      graphs[label] = graph
+                  except (
+                      AssertionError, KeyError, ValueError, TypeError,
+                      ZeroDivisionError, Unsupported
+                  ) as exc:
+                      issues[label] = str(exc)[:500]
+                  return result
+
+              transformed = transform(decoded.ast)
+              transformed = clean(transformed)
+              source_text = (
+                  "-- MoonVeil 2.0.26 full-AST recovery; generated from decoded constants.\\n"
+                  "-- Dispatcher loops are structured only when graph coverage is complete.\\n"
+                  "-- Remaining VM/state-machine code is preserved, not deleted.\\n"
+                  "-- Not runtime-equivalence verified.\\n"
+                  + block(transformed.get("body", []))
+                  + "\\n"
+              )
+              source = source_text.encode("ascii")
+              parse(source)
+              return source, graphs, issues
+          '''
+          with pipeline.open("a") as stream:
+              stream.write("\\n\\n" + full_recovery + "\\n")
+
           print("Applied bounded metatable and Lua-standard-library support.")
           PY
           python patch.py
