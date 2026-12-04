@@ -628,6 +628,84 @@ jobs:
           PY
           python patch_decoder.py
           python -m py_compile moonveil-toolkit/moonveil/staticlua.py moonveil-toolkit/moonveil/decoder.py moonveil-toolkit/moonveil/pipeline.py
+      - name: Decode VM payload only, stopping before VM execution
+        shell: bash
+        run: |
+          cd moonveil-toolkit
+          cat > extract_payload.py <<'PY'
+          import json
+          from pathlib import Path
+          from moonveil.decoder import decode
+          from moonveil.staticlua import Closure, Builtin, Table, Unsupported
+
+          class PayloadCaptured(Exception):
+              def __init__(self, args):
+                  self.args = args
+
+          raw = Path("../source-repo/RuthlessHub").read_bytes()
+          decoded = decode(raw, seconds=180)
+          context = decoded.context
+
+          def describe(value, depth=0, seen=None):
+              if seen is None:
+                  seen = set()
+              if value is None or isinstance(value, (bool, int, float, str)):
+                  return value
+              if isinstance(value, bytes):
+                  return {"type":"bytes","length":len(value),"hex":value[:64].hex(),"ascii":value[:64].decode("latin1")}
+              if isinstance(value, Builtin):
+                  return {"type":"builtin","name":value.name}
+              if isinstance(value, Closure):
+                  return {"type":"closure","params":[p.get("name", "...") for p in value.node.get("parameters",[])],"statements":len(value.node.get("body",[]))}
+              if isinstance(value, Table):
+                  if id(value) in seen:
+                      return {"type":"table","cycle":True}
+                  if depth > 4:
+                      return {"type":"table","truncated":True,"keys":len(value.fields)}
+                  seen.add(id(value))
+                  items=[]
+                  for k,v in list(value.fields.items())[:200]:
+                      if isinstance(k, bytes):
+                          key=k.decode("latin1")
+                      else:
+                          key=str(k)
+                      items.append([key,describe(v,depth+1,seen)])
+                  return {"type":"table","entries":len(value.fields),"items":items}
+              return {"type":type(value).__name__}
+
+          exports = {}
+          for name, value in context.fields.items():
+              if isinstance(name, bytes):
+                  exports[name.decode("latin1")] = describe(value)
+          print("EXPORTS", json.dumps(exports, ensure_ascii=True)[:12000])
+
+          kfn = context.get(b"k")
+          ffn = context.get(b"F")
+          print("K_FUNCTION", describe(kfn))
+          print("F_FUNCTION", describe(ffn))
+          if not isinstance(kfn, Closure) or ffn is None:
+              raise SystemExit("Expected loader k and VM function F were not found")
+
+          def hook(fn, args):
+              if fn is ffn:
+                  print("CAPTURED_F_ARGS", json.dumps([describe(v) for v in args], ensure_ascii=True)[:20000])
+                  raise PayloadCaptured(args)
+
+          decoded.evaluator.call_hook = hook
+          try:
+              decoded.evaluator.call(kfn, (context, None))
+          except PayloadCaptured as captured:
+              payload = captured.args[0] if captured.args else None
+              out = describe(payload)
+              Path("../vm_payload_shape.json").write_text(json.dumps(out, indent=2, ensure_ascii=True))
+              print("VM_PAYLOAD_CAPTURED", json.dumps(out, ensure_ascii=True)[:20000])
+          except Unsupported as exc:
+              print("PAYLOAD_DECODE_UNSUPPORTED", str(exc))
+              raise
+          else:
+              print("VM_F_CALL_NOT_REACHED")
+          PY
+          python extract_payload.py
       - name: Analyze source statically without executing Roblox code
         shell: bash
         run: |
