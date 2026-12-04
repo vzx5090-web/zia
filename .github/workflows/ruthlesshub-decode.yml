@@ -712,6 +712,19 @@ jobs:
               print("VM_F_CALL_NOT_REACHED")
           PY
           python extract_payload.py
+      - name: Extract Launcher.lua VM payload without execution
+        shell: bash
+        run: |
+          cd moonveil-toolkit
+          python - <<'PY'
+          from pathlib import Path
+          source = Path("extract_payload.py").read_text()
+          source = source.replace("../source-repo/RuthlessHub", "../source-repo/Launcher.lua", 1)
+          source = source.replace("../payload_capture", "../launcher_payload_capture", 1)
+          source = source.replace("VM_PAYLOAD", "LAUNCHER_VM_PAYLOAD")
+          Path("extract_launcher_payload.py").write_text(source)
+          PY
+          python extract_launcher_payload.py || true
       - name: Analyze source statically without executing Roblox code
         shell: bash
         run: |
@@ -738,5 +751,6 @@ jobs:
             analysis/
             analysis_launcher/
             payload_capture/
+            launcher_payload_capture/
           if-no-files-found: warn
           retention-days: 2
