@@ -63,6 +63,9 @@ jobs:
                       self.fields = {}
               """,
               """
+              class LuaError(Exception):
+                  pass
+
               class Table:
                   def __init__(self):
                       self.fields = {}
@@ -71,20 +74,6 @@ jobs:
               "table metatable"
           )
 
-          repl(
-              """
-              class Broke(Exception):
-                  \\"\\"\\"Internal loop-control signal.\\"\\"\\"
-              """,
-              """
-              class Broke(Exception):
-                  \\"\\"\\"Internal loop-control signal.\\"\\"\\"
-
-              class LuaError(Exception):
-                  \\"\\"\\"Guest Lua error caught by pcall.\\"\\"\\"
-              """,
-              "LuaError class"
-          )
 
           repl(
               """
