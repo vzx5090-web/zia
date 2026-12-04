@@ -540,18 +540,24 @@ jobs:
           )
           decoder_path = Path("moonveil-toolkit/moonveil/decoder.py")
           decoder_source = decoder_path.read_text()
-          decoder_marker = "    replacements = []\\n    records = []\\n    seen = {}"
-          decoder_replacement = """    for export_key, export_value in context.fields.items():
-                  if isinstance(export_key, bytes):
-                      try:
-                          export_name = export_key.decode("ascii")
-                      except UnicodeDecodeError:
-                          continue
-                      if export_name.isidentifier() and export_name not in exports and isinstance(export_value, Closure):
-                          exports[export_name] = copy.deepcopy(export_value.node)
-              replacements = []
-              records = []
-              seen = {}"""
+          decoder_marker = "\n".join([
+              "    replacements = []",
+              "    records = []",
+              "    seen = {}",
+          ])
+          decoder_replacement = "\n".join([
+              "    for export_key, export_value in context.fields.items():",
+              "        if isinstance(export_key, bytes):",
+              "            try:",
+              "                export_name = export_key.decode('ascii')",
+              "            except UnicodeDecodeError:",
+              "                continue",
+              "            if export_name.isidentifier() and export_name not in exports and isinstance(export_value, Closure):",
+              "                exports[export_name] = copy.deepcopy(export_value.node)",
+              "    replacements = []",
+              "    records = []",
+              "    seen = {}",
+          ])
           if decoder_marker not in decoder_source:
               raise SystemExit("Decoder export reconstruction insertion point missing")
           decoder_source = decoder_source.replace(decoder_marker, decoder_replacement, 1)
