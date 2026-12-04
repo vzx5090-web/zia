@@ -15,11 +15,8 @@ jobs:
     steps:
       - name: Check out temporary tooling branch
         uses: actions/checkout@v4
-
       - name: Check out the public Luraph v14 deobfuscator
-        run: |
-          git clone --depth 1 https://github.com/larpcorrupt/luraph-v15-v14.x-deobfuscator.git deobf-src
-
+        run: git clone --depth 1 https://github.com/larpcorrupt/luraph-v15-v14.x-deobfuscator.git deobf-src
       - name: Build patched Luau runtime and AST tool
         run: |
           git clone --depth 1 --branch 0.739 https://github.com/luau-lang/luau.git luau-src
@@ -27,38 +24,29 @@ jobs:
           from pathlib import Path
           p = Path("luau-src/VM/src/lveclib.cpp")
           s = p.read_text()
-          old = "    lua_setreadonly(L, -1, true);\\n    lua_pop(L, 1); // pop the metatable\\n"
-          new = "    // deobf: allow envlog.luau to install Roblox Vector3 members\\n    lua_pop(L, 1); // pop the metatable\\n"
-          if new not in s:
-              if s.count(old) != 1:
-                  raise SystemExit("Unexpected Luau source layout; refusing an unsafe patch")
-              p.write_text(s.replace(old, new))
+          needle = "lua_setreadonly(L, -1, true);"
+          if needle not in s:
+              raise SystemExit("Could not find vector metatable freeze line")
+          s = s.replace(needle, "// deobf: allow envlog.luau to install Roblox Vector3 members", 1)
+          p.write_text(s)
           PY
           cmake -S luau-src -B luau-src/build-deobf -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_CLI=ON -DLUAU_STATIC_CRT=ON -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG"
           cmake --build luau-src/build-deobf --target Luau.Repl.CLI Luau.Ast.CLI --parallel 2
           mkdir -p package/Deobfuscator/deobf/bin
-          find luau-src/build-deobf -type f -name luau -exec cp {} package/Deobfuscator/deobf/bin/luau \\;
-          find luau-src/build-deobf -type f -name luau-ast -exec cp {} package/Deobfuscator/deobf/bin/luau-ast \\;
+          find luau-src/build-deobf -type f -name luau -exec cp {} package/Deobfuscator/deobf/bin/luau \;
+          find luau-src/build-deobf -type f -name luau-ast -exec cp {} package/Deobfuscator/deobf/bin/luau-ast \;
           test -x package/Deobfuscator/deobf/bin/luau
           test -x package/Deobfuscator/deobf/bin/luau-ast
           chmod +x package/Deobfuscator/deobf/bin/luau package/Deobfuscator/deobf/bin/luau-ast
-
       - name: Assemble one self-contained tooling package
         run: |
           cp -a deobf-src/Deobfuscator/deobf/. package/Deobfuscator/deobf/
           mkdir -p package/Deobfuscator
           cp deobf-src/Deobfuscator/LURAPH.md package/Deobfuscator/LURAPH.md
-          cat > package/README.txt <<'TXT'
-          Luraph v14 deobfuscation toolkit
-          Luau runtime and AST printer built from Luau 0.739 with the Vector3 metatable patch.
-          The user-provided protected script is NOT part of this package.
-          Run:
-            python3 Deobfuscator/deobf/cli.py input.lua -o deobfuscated.lua --engine 14.8
-          TXT
+          printf '%s\n' 'Luraph v14 deobfuscation toolkit' 'Luau 0.739 runtime + AST tool.' 'The input script is not part of this package.' > package/README.txt
           (cd package && sha256sum Deobfuscator/deobf/bin/luau Deobfuscator/deobf/bin/luau-ast > SHA256SUMS)
           tar -czf luau-deobf-tools.tar.gz -C package .
           ls -lh luau-deobf-tools.tar.gz
-
       - name: Upload temporary build artifact
         uses: actions/upload-artifact@v4
         with:
