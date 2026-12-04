@@ -1,0 +1,1 @@
+Trigger Launcher.lua VM payload extraction.
