@@ -1,0 +1,63 @@
+name: RuthlessHub static MoonVeil recovery
+on:
+  push:
+    branches:
+      - tmp/ruthlesshub-full-recovery-20261205
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout temporary branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the exact public input
+        run: |
+          mkdir -p input recovery
+          curl --fail --location --retry 3 --output input/ruthless_hub.lua "https://raw.githubusercontent.com/ValuesScripts/ValueScript/refs/heads/main/RuthlessHub"
+          sha256sum input/ruthless_hub.lua
+      - name: Get MoonVeil 2.x recovery engine
+        run: |
+          git clone --quiet https://github.com/axom0022/moonveil-deobfuscator-byaxom.git /tmp/moonveil-engine
+          git -C /tmp/moonveil-engine checkout --quiet 0ef272de99373017c72b11bb4e629ff8f4301ee4
+      - name: Analyze and retain VM artifacts
+        run: |
+          PYTHONPATH=/tmp/moonveil-engine/moonveil-deobfuscator python - <<'PY'
+          import json, pathlib, sys, traceback
+          from moonveil.core import analyze
+          source = pathlib.Path("input/ruthless_hub.lua")
+          out = pathlib.Path("recovery")
+          out.mkdir(exist_ok=True)
+          try:
+              report = analyze(source, out, max_bytes=1_000_000, keep_analysis=True)
+              (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=True, default=str) + "\n")
+              print(json.dumps({
+                  "status": report.get("status"),
+                  "detected_version": report.get("detected_version"),
+                  "limitation": report.get("limitation"),
+                  "vm_stage": report.get("vm_stage"),
+                  "deobfuscated_output": report.get("deobfuscated_output"),
+                  "analysis_artifacts": report.get("analysis_artifacts", report.get("artifacts")),
+              }, indent=2, default=str)[:20000])
+          except BaseException:
+              traceback.print_exc()
+              raise
+          PY
+          echo "----- outputs -----"
+          find recovery -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+      - name: Upload static recovery results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruthlesshub-moonveil-static-recovery
+          path: |
+            recovery/
+            input/ruthless_hub.lua
+          if-no-files-found: warn
+          retention-days: 3
