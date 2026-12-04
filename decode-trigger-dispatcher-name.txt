@@ -1,0 +1,1 @@
+Trigger fixed dispatcher-name diagnostic.
