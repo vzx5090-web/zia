@@ -699,7 +699,7 @@ jobs:
               out = describe(payload)
               Path("../vm_payload_shape.json").write_text(json.dumps(out, indent=2, ensure_ascii=True))
               if isinstance(payload, bytes):
-                  artifact_dir = Path("../analysis")
+                  artifact_dir = Path("../payload_capture")
                   artifact_dir.mkdir(exist_ok=True)
                   (artifact_dir / "vm_payload.bin").write_bytes(payload)
                   (artifact_dir / "vm_payload.hex").write_text(payload.hex() + "\\n")
@@ -737,5 +737,6 @@ jobs:
           path: |
             analysis/
             analysis_launcher/
+            payload_capture/
           if-no-files-found: warn
           retention-days: 2
