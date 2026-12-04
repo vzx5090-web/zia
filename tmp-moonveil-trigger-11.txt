@@ -1,0 +1,1 @@
+Trigger generic closure capture diagnostics.
