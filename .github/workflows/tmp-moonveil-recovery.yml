@@ -467,7 +467,13 @@ jobs:
                   + "\\n"
               )
               source = source_text.encode("ascii")
-              parse(source)
+              try:
+                  parse(source)
+              except Exception as exc:
+                  from pathlib import Path
+                  Path("../analysis/RuthlessHub_generated_before_parse.lua").write_bytes(source)
+                  Path("../analysis/full_ast_parse_error.txt").write_text(str(exc))
+                  raise
               return source, graphs, issues
           '''
 
