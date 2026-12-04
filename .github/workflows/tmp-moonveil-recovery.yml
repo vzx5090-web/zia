@@ -422,6 +422,13 @@ jobs:
                       return result
 
                   graph = None
+                  def checked_switch(candidate_graph):
+                      candidate_body = switch_lift(candidate_graph)
+                      probe = copy.deepcopy(result)
+                      probe["body"] = candidate_body
+                      parse(("return " + expr(probe)).encode("ascii"))
+                      return candidate_body
+
                   try:
                       graph = build_graph(result)
                       if graph is None:
@@ -430,7 +437,8 @@ jobs:
                           result["body"] = Structurer(graph).emit()
                           graphs[label] = {"mode": "structured", "graph": graph}
                       except Unsupported as exc:
-                          result["body"] = switch_lift(graph)
+                          candidate = checked_switch(graph)
+                          result["body"] = candidate
                           graphs[label] = {"mode": "state-switch", "graph": graph}
                           issues[label] = "state-switch fallback: " + str(exc)
                   except (
@@ -439,7 +447,8 @@ jobs:
                   ) as exc:
                       if graph is not None:
                           try:
-                              result["body"] = switch_lift(graph)
+                              candidate = checked_switch(graph)
+                              result["body"] = candidate
                               graphs[label] = {"mode": "state-switch", "graph": graph}
                               issues[label] = "state-switch fallback: " + str(exc)
                           except Exception as fallback_error:
