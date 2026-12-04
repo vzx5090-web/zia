@@ -561,12 +561,24 @@ jobs:
               raise SystemExit("Decoder return insertion point missing")
           decoder_source = decoder_source.replace(decoder_marker, decoder_insert + "\n" + decoder_marker, 1)
           decoder_path.write_text(decoder_source)
+          pipeline_path = Path("moonveil-toolkit/moonveil/pipeline.py")
+          pipeline_source = pipeline_path.read_text()
+          pipeline_needle = "                    body = Structurer(graph).emit()"
+          pipeline_replacement = "\\n".join([
+              "                    try:",
+              "                        body = Structurer(graph).emit()",
+              "                    except Unsupported as error:",
+              "                        raise Unsupported('Control-flow structuring failed in ' + label + ': ' + str(error)) from error",
+          ])
+          if pipeline_needle not in pipeline_source:
+              raise SystemExit("Pipeline structurer insertion point missing")
+          pipeline_path.write_text(pipeline_source.replace(pipeline_needle, pipeline_replacement, 1))
           p.write_text(source)
           print("MoonVeil static interpreter patched successfully")
           PY
           python patch_decoder.py
           nl -ba moonveil-toolkit/moonveil/staticlua.py | sed -n '700,740p'
-          python -m py_compile moonveil-toolkit/moonveil/staticlua.py moonveil-toolkit/moonveil/decoder.py
+          python -m py_compile moonveil-toolkit/moonveil/staticlua.py moonveil-toolkit/moonveil/decoder.py moonveil-toolkit/moonveil/pipeline.py
       - name: Analyze source statically without executing Roblox code
         shell: bash
         run: |
