@@ -1,0 +1,1 @@
+Trigger missing closure alias inspection.
