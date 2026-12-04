@@ -1,1 +1,0 @@
-Trigger validated state-switch recovery.
