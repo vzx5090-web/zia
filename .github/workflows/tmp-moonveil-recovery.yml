@@ -369,14 +369,14 @@ jobs:
                   "-- Remaining VM/state-machine code is preserved, not deleted.\n"
                   "-- Not runtime-equivalence verified.\n"
                   + block(transformed.get("body", []))
-                  + "\\n"
+                  + "\n"
               )
               source = source_text.encode("ascii")
               parse(source)
               return source, graphs, issues
           '''
           with pipeline.open("a") as stream:
-              stream.write("\\n\\n" + full_recovery + "\\n")
+              stream.write("\n\n" + full_recovery + "\n")
 
           print("Applied bounded metatable and Lua-standard-library support.")
           PY
