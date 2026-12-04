@@ -1,4 +1,4 @@
-name: Build temporary Luau deobfuscation tools
+name: Package Luau deobfuscation tools
 
 on:
   push:
@@ -9,47 +9,34 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  package:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
-      - name: Check out temporary tooling branch
-        uses: actions/checkout@v4
-      - name: Check out the public Luraph v14 deobfuscator
+      - uses: actions/checkout@v4
+      - name: Get Luraph v14 deobfuscator
         run: git clone --depth 1 https://github.com/larpcorrupt/luraph-v15-v14.x-deobfuscator.git deobf-src
-      - name: Build patched Luau runtime and AST tool
+      - name: Get prebuilt Linux Luau tools
         run: |
-          git clone --depth 1 --branch 0.739 https://github.com/luau-lang/luau.git luau-src
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("luau-src/VM/src/lveclib.cpp")
-          s = p.read_text()
-          needle = "lua_setreadonly(L, -1, true);"
-          if needle not in s:
-              raise SystemExit("Could not find vector metatable freeze line")
-          s = s.replace(needle, "// deobf: allow envlog.luau to install Roblox Vector3 members", 1)
-          p.write_text(s)
-          PY
-          cmake -S luau-src -B luau-src/build-deobf -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_CLI=ON -DLUAU_STATIC_CRT=ON -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG"
-          cmake --build luau-src/build-deobf --target Luau.Repl.CLI Luau.Ast.CLI --parallel 2
+          git clone --depth 1 https://github.com/x9msms/luraph-deobf-api.git luau-tools-src
           mkdir -p package/Deobfuscator/deobf/bin
-          find luau-src/build-deobf -type f -name luau -exec cp {} package/Deobfuscator/deobf/bin/luau \;
-          find luau-src/build-deobf -type f -name luau-ast -exec cp {} package/Deobfuscator/deobf/bin/luau-ast \;
-          test -x package/Deobfuscator/deobf/bin/luau
-          test -x package/Deobfuscator/deobf/bin/luau-ast
+          cp luau-tools-src/deobf/bin/luau package/Deobfuscator/deobf/bin/luau
+          cp luau-tools-src/deobf/bin/luau-ast package/Deobfuscator/deobf/bin/luau-ast
           chmod +x package/Deobfuscator/deobf/bin/luau package/Deobfuscator/deobf/bin/luau-ast
-      - name: Assemble one self-contained tooling package
+          package/Deobfuscator/deobf/bin/luau --version
+          package/Deobfuscator/deobf/bin/luau-ast --help >/dev/null
+      - name: Assemble one self-contained toolkit archive
         run: |
           cp -a deobf-src/Deobfuscator/deobf/. package/Deobfuscator/deobf/
           mkdir -p package/Deobfuscator
+          cp luau-tools-src/deobf/VERSION.txt package/Deobfuscator/deobf/bin/VERSION.txt || true
           cp deobf-src/Deobfuscator/LURAPH.md package/Deobfuscator/LURAPH.md
-          printf '%s\n' 'Luraph v14 deobfuscation toolkit' 'Luau 0.739 runtime + AST tool.' 'The input script is not part of this package.' > package/README.txt
+          printf '%s\n' 'Luraph v14.7 / v14.8 / v14.9 deobfuscator' 'Linux Luau + AST tools included.' 'The input script is not part of this package.' > package/README.txt
           (cd package && sha256sum Deobfuscator/deobf/bin/luau Deobfuscator/deobf/bin/luau-ast > SHA256SUMS)
           tar -czf luau-deobf-tools.tar.gz -C package .
           ls -lh luau-deobf-tools.tar.gz
-      - name: Upload temporary build artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: h100-luau-deobf-tools
+          name: h100-luau-deobf-tools-fast
           path: luau-deobf-tools.tar.gz
           retention-days: 1
