@@ -698,6 +698,12 @@ jobs:
               payload = captured.args[0] if captured.args else None
               out = describe(payload)
               Path("../vm_payload_shape.json").write_text(json.dumps(out, indent=2, ensure_ascii=True))
+              if isinstance(payload, bytes):
+                  artifact_dir = Path("../analysis")
+                  artifact_dir.mkdir(exist_ok=True)
+                  (artifact_dir / "vm_payload.bin").write_bytes(payload)
+                  (artifact_dir / "vm_payload.hex").write_text(payload.hex() + "\\n")
+                  print("VM_PAYLOAD_HEX", payload.hex())
               print("VM_PAYLOAD_CAPTURED", json.dumps(out, ensure_ascii=True)[:20000])
           except Unsupported as exc:
               print("PAYLOAD_DECODE_UNSUPPORTED", str(exc))
