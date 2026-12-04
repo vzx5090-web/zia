@@ -540,6 +540,7 @@ jobs:
           )
           decoder_path = Path("moonveil-toolkit/moonveil/decoder.py")
           decoder_source = decoder_path.read_text()
+          decoder_marker = "    return Decoded("
           decoder_insert = "\n".join([
               "    old_functions = [node for node in walk(ast) if node.get('type') == 'FunctionDeclaration']",
               "    new_functions = [node for node in walk(decoded_ast) if node.get('type') == 'FunctionDeclaration']",
@@ -556,28 +557,76 @@ jobs:
               "            if mapped is not None:",
               "                exports[export_name] = copy.deepcopy(mapped)",
           ])
-          decoder_at = decoder_source.rfind("    return Decoded(")
-          if decoder_at < 0:
-              raise SystemExit("Decoder return insertion point missing; tail=" + repr(decoder_source[-100:]))
-          decoder_source = decoder_source[:decoder_at] + decoder_insert + "\n" + decoder_source[decoder_at:]
-          decoder_path.write_text(decoder_source)          decoder_path.write_text(decoder_source)
+          if decoder_marker not in decoder_source:
+              raise SystemExit("Decoder return insertion point missing")
+          decoder_source = decoder_source.replace(decoder_marker, decoder_insert + "\n" + decoder_marker, 1)
+          decoder_path.write_text(decoder_source)
           pipeline_path = Path("moonveil-toolkit/moonveil/pipeline.py")
           pipeline_source = pipeline_path.read_text()
-          pipeline_needle = "                    body = Structurer(graph).emit()"
-          pipeline_replacement = "\n".join([
-              "                    try:",
-              "                        body = Structurer(graph).emit()",
-              "                    except Unsupported as error:",
-              "                        raise Unsupported('Control-flow structuring failed in ' + label + ': ' + str(error)) from error",
+          old_pipeline_block = "\n".join([
+              "                try:",
+              "                    graph = build_graph(result)",
+              "                    if graph is None:",
+              "                        raise Unsupported(\"Dispatcher could not be extracted\")",
+              "                    body = Structurer(graph).emit()",
+              "                except (",
+              "                    AssertionError,",
+              "                    KeyError,",
+              "                    ValueError,",
+              "                    TypeError,",
+              "                    ZeroDivisionError,",
+              "                ) as e:",
+              "                    raise Unsupported(",
+              "                        \"Control-flow profile mismatch in \" + label + \": \" + str(e)",
+              "                    ) from e",
+              "                graphs[label] = graph",
+              "                result[\"body\"] = body",
+              "                counts[\"functions_structured\"] += 1",
+              "                counts[\"states_accounted_for\"] += len(graph[\"nodes\"])",
           ])
-          if pipeline_needle not in pipeline_source:
-              raise SystemExit("Pipeline structurer insertion point missing")
-          pipeline_path.write_text(pipeline_source.replace(pipeline_needle, pipeline_replacement, 1))
+          new_pipeline_block = "\n".join([
+              "                graph = None",
+              "                body = None",
+              "                try:",
+              "                    graph = build_graph(result)",
+              "                    if graph is not None:",
+              "                        body = Structurer(graph).emit()",
+              "                except Unsupported:",
+              "                    body = None",
+              "                except (",
+              "                    AssertionError,",
+              "                    KeyError,",
+              "                    ValueError,",
+              "                    TypeError,",
+              "                    ZeroDivisionError,",
+              "                ) as e:",
+              "                    raise Unsupported(",
+              "                        \"Control-flow profile mismatch in \" + label + \": \" + str(e)",
+              "                    ) from e",
+              "                if body is None:",
+              "                    counts[\"functions_unstructured\"] = counts.get(\"functions_unstructured\", 0) + 1",
+              "                    if graph is not None:",
+              "                        graphs[label] = graph",
+              "                    return result",
+              "                graphs[label] = graph",
+              "                result[\"body\"] = body",
+              "                counts[\"functions_structured\"] += 1",
+              "                counts[\"states_accounted_for\"] += len(graph[\"nodes\"])",
+          ])
+          if old_pipeline_block not in pipeline_source:
+              raise SystemExit("Pipeline fallback insertion point missing")
+          pipeline_source = pipeline_source.replace(old_pipeline_block, new_pipeline_block, 1)
+          pipeline_source = pipeline_source.replace(
+              "-- Constants decoded; reachable numeric-dispatch states structurally accounted for.",
+              "-- Constants decoded; supported dispatchers restructured; unsupported dispatchers retained verbatim.",
+              1
+          )
+          pipeline_path.write_text(pipeline_source)
+
           p.write_text(source)
           print("MoonVeil static interpreter patched successfully")
           PY
           python patch_decoder.py
-          nl -ba moonveil-toolkit/moonveil/staticlua.py | sed -n '700,740p'
           python -m py_compile moonveil-toolkit/moonveil/staticlua.py moonveil-toolkit/moonveil/decoder.py moonveil-toolkit/moonveil/pipeline.py
       - name: Analyze source statically without executing Roblox code
         shell: bash
