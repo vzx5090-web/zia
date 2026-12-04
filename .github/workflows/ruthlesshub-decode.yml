@@ -37,11 +37,16 @@ jobs:
 
           def repl(old, new, label):
               global source
-              old = textwrap.dedent(old)
-              new = textwrap.dedent(new)
-              if old not in source:
-                  raise SystemExit("Missing patch point: " + label)
-              source = source.replace(old, new, 1)
+              old_base = textwrap.dedent(old).strip("\\n")
+              new_base = textwrap.dedent(new).strip("\\n")
+              for indent in (0, 4, 8, 12, 16, 20, 24, 28):
+                  prefix = " " * indent
+                  candidate = textwrap.indent(old_base, prefix)
+                  if candidate in source:
+                      replacement = textwrap.indent(new_base, prefix)
+                      source = source.replace(candidate, replacement, 1)
+                      return
+              raise SystemExit("Missing patch point: " + label)
 
           repl(
               """
