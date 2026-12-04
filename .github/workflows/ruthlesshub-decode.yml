@@ -538,6 +538,7 @@ jobs:
           print("MoonVeil static interpreter patched successfully")
           PY
           python patch_decoder.py
+          nl -ba moonveil-toolkit/moonveil/staticlua.py | sed -n '700,740p'
           python -m py_compile moonveil-toolkit/moonveil/staticlua.py
       - name: Analyze source statically without executing Roblox code
         shell: bash
