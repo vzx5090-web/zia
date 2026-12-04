@@ -1,1 +1,0 @@
-Trigger bootstrap helper mapping analysis.
