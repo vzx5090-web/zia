@@ -271,6 +271,25 @@ jobs:
           )
           p.write_text(s)
 
+          cfg_path = Path("moonveil-toolkit/moonveil/cfg.py")
+          cfg_source = cfg_path.read_text()
+          old_div = '        if op == "/":\n            return a / b'
+          new_div = '''        if op == "/":
+                      if b == 0:
+                          if a == 0:
+                              return math.nan
+                          sign = math.copysign(1.0, float(a)) * math.copysign(1.0, float(b))
+                          return math.copysign(math.inf, sign)
+                      return a / b'''
+          if old_div not in cfg_source:
+              raise SystemExit("CFG division operator patch point missing")
+          cfg_source = cfg_source.replace(old_div, new_div, 1)
+          old_num = '            if isinstance(v, (int, float)):\n                return num(v)'
+          new_num = '            if isinstance(v, (int, float)) and (not isinstance(v, float) or math.isfinite(v)):\n                return num(v)'
+          if old_num not in cfg_source:
+              raise SystemExit("CFG numeric simplifier patch point missing")
+          cfg_path.write_text(cfg_source.replace(old_num, new_num, 1))
+
           pipeline = Path("moonveil-toolkit/moonveil/pipeline.py")
           import re
           ps = pipeline.read_text()
@@ -282,13 +301,74 @@ jobs:
           pipeline.write_text(ps)
           full_recovery = r'''
           def recover_full_ast(decoded):
+              import copy
               from .front import Unsupported, parse
-              from .cfg import block
+              from .cfg import block, num
               from .structure import Structurer
 
               graphs = {}
               issues = {}
               counter = [0]
+
+              def assign_state(statevar, target):
+                  return {
+                      "type": "AssignmentStatement",
+                      "variables": [{"type": "Identifier", "name": statevar}],
+                      "init": [num(target)],
+                  }
+
+              def switch_lift(graph):
+                  statevar = graph["var"]
+                  clauses = []
+                  for state, node in sorted(graph["nodes"].items()):
+                      body = copy.deepcopy(node["stmts"])
+                      term = node["term"]
+                      if "return" in term:
+                          pass
+                      elif "goto" in term:
+                          body.append(assign_state(statevar, term["goto"]))
+                      elif "cond" in term:
+                          body.append({
+                              "type": "IfStatement",
+                              "clauses": [
+                                  {
+                                      "type": "IfClause",
+                                      "condition": copy.deepcopy(term["cond"]),
+                                      "body": [assign_state(statevar, term["yes"]["goto"])],
+                                  },
+                                  {
+                                      "type": "ElseClause",
+                                      "body": [assign_state(statevar, term["no"]["goto"])],
+                                  },
+                              ],
+                          })
+                      else:
+                          raise Unsupported("Unknown CFG terminator in switch fallback")
+                      clauses.append({
+                          "type": "IfClause",
+                          "condition": {
+                              "type": "BinaryExpression",
+                              "operator": "==",
+                              "left": {"type": "Identifier", "name": statevar},
+                              "right": num(state),
+                          },
+                          "body": body,
+                      })
+                  clauses.append({
+                      "type": "ElseClause",
+                      "body": [{"type": "BreakStatement"}],
+                  })
+                  loop = {
+                      "type": "WhileStatement",
+                      "condition": {"type": "BooleanLiteral", "value": True, "raw": "true"},
+                      "body": [{"type": "IfStatement", "clauses": clauses}],
+                  }
+                  declaration = {
+                      "type": "LocalStatement",
+                      "variables": [{"type": "Identifier", "name": statevar}],
+                      "init": [num(graph["start"])],
+                  }
+                  return [declaration] + copy.deepcopy(graph["prefix"]) + [loop] + copy.deepcopy(graph["suffix"])
 
               def transform(node):
                   if isinstance(node, list):
@@ -305,15 +385,10 @@ jobs:
 
                   counter[0] += 1
                   ident = result.get("identifier")
-                  if isinstance(ident, dict):
-                      name = ident.get("name") or "anonymous"
-                  else:
-                      name = "anonymous"
-                  label = f"{name}_{counter[0]}"
-
-                  body = result.get("body", [])
+                  name = ident.get("name") if isinstance(ident, dict) else "anonymous"
+                  label = f"{name or 'anonymous'}_{counter[0]}"
                   loops = [
-                      stmt for stmt in body
+                      stmt for stmt in result.get("body", [])
                       if stmt.get("type") in ("WhileStatement", "RepeatStatement")
                   ]
                   candidates = []
@@ -330,11 +405,10 @@ jobs:
                           and condition.get("right", {}).get("type") == "NumericLiteral"
                       ):
                           candidates.append(loop)
-
                   if not candidates:
                       return result
                   if len(loops) != 1 or len(candidates) != 1:
-                      issues[label] = "multiple or ambiguous dispatcher loops; kept original"
+                      issues[label] = "ambiguous dispatcher; preserved original loop"
                       return result
 
                   loop = candidates[0]
@@ -344,37 +418,50 @@ jobs:
                       condition.get("type") == "BooleanLiteral"
                       and condition.get("value") == expected
                   ):
-                      issues[label] = "non-constant loop condition; kept original"
+                      issues[label] = "non-constant loop condition; preserved original loop"
                       return result
 
+                  graph = None
                   try:
                       graph = build_graph(result)
                       if graph is None:
                           raise Unsupported("dispatcher graph could not be extracted")
-                      structured = Structurer(graph).emit()
-                      result["body"] = structured
-                      graphs[label] = graph
+                      try:
+                          result["body"] = Structurer(graph).emit()
+                          graphs[label] = {"mode": "structured", "graph": graph}
+                      except Unsupported as exc:
+                          result["body"] = switch_lift(graph)
+                          graphs[label] = {"mode": "state-switch", "graph": graph}
+                          issues[label] = "state-switch fallback: " + str(exc)
                   except (
                       AssertionError, KeyError, ValueError, TypeError,
-                      ZeroDivisionError, Unsupported
+                      ZeroDivisionError, OverflowError, Unsupported
                   ) as exc:
-                      issues[label] = str(exc)[:500]
+                      if graph is not None:
+                          try:
+                              result["body"] = switch_lift(graph)
+                              graphs[label] = {"mode": "state-switch", "graph": graph}
+                              issues[label] = "state-switch fallback: " + str(exc)
+                          except Exception as fallback_error:
+                              issues[label] = str(exc) + "; fallback: " + str(fallback_error)
+                      else:
+                          issues[label] = str(exc)[:500]
                   return result
 
-              transformed = transform(decoded.ast)
-              transformed = clean(transformed)
+              transformed = clean(transform(decoded.ast))
               source_text = (
-                  "-- MoonVeil 2.0.26 full-AST recovery; generated from decoded constants.\n"
-                  "-- Dispatcher loops are structured only when graph coverage is complete.\n"
-                  "-- Remaining VM/state-machine code is preserved, not deleted.\n"
-                  "-- Not runtime-equivalence verified.\n"
+                  "-- MoonVeil 2.0.26 full-AST recovery; generated from decoded constants.\\n"
+                  "-- Reducible dispatchers are structured; irreducible ones use state-switch form.\\n"
+                  "-- Any unsupported dispatcher is retained in its original form.\\n"
+                  "-- Not runtime-equivalence verified.\\n"
                   + block(transformed.get("body", []))
-                  + "\n"
+                  + "\\n"
               )
               source = source_text.encode("ascii")
               parse(source)
               return source, graphs, issues
           '''
+
           with pipeline.open("a") as stream:
               stream.write("\n\n" + full_recovery + "\n")
 
