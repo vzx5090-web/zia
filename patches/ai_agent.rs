@@ -41,7 +41,7 @@ impl Default for AgentConfig {
             endpoint: endpoint_for("OpenAI").into(),
             model: "gpt-4.1-mini".into(),
             api_key: String::new(),
-            remember_api_key: false,
+            remember_api_key: true,
             system_prompt: "You are the built-in AI agent inside Rustudio, a mobile Roblox Studio editor. You can inspect and operate the currently open project through the supplied Rustudio tools. Work directly on the live project: inspect before editing, build complete scenes and systems when asked, verify changes with the available tools, read Output after running tests, and fix errors instead of merely describing code. Use the editor tools for workspace objects, scripts, properties, playtesting, files, and plugins. Do not claim an action succeeded unless its tool result confirms it. Keep changes scoped to the user's request. The live Team Create write group is disabled by the host for safety; never claim to have changed a live collaboration session.".into(),
         }
     }
@@ -56,6 +56,15 @@ fn endpoint_for(provider: &str) -> &'static str {
         "Mistral" => "https://api.mistral.ai/v1/chat/completions",
         "Custom" => "",
         _ => "https://api.openai.com/v1/chat/completions",
+    }
+}
+
+fn normalized_endpoint(endpoint: &str) -> String {
+    let endpoint = endpoint.trim().trim_end_matches('/');
+    if endpoint.ends_with("/chat/completions") {
+        endpoint.to_string()
+    } else {
+        format!("{endpoint}/chat/completions")
     }
 }
 
@@ -475,7 +484,7 @@ fn run_agent(
 
         let response = match post_json(
             &agent,
-            &endpoint,
+            &normalized_endpoint(&endpoint),
             &request,
             &[("Authorization", &format!("Bearer {}", api_key))],
         ) {
