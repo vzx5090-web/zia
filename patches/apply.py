@@ -100,8 +100,8 @@ replace_once(
 # standalone MCP configuration UI out of the Android experience.
 replace_once(
     "src/studio_ribbon.rs",
-    '                // (right to left: the MCP button sits left of Collaborate)\\n                self.mcp_top_button(ui);',
-    '                // The embedded AI Agent uses the local editor bridge; no external MCP button on Android.\\n                #[cfg(not(target_os = "android"))]\\n                self.mcp_top_button(ui);',
+    '                // (right to left: the MCP button sits left of Collaborate)\n                self.mcp_top_button(ui);',
+    '                // The embedded AI Agent uses the local editor bridge; no external MCP button on Android.\n                #[cfg(not(target_os = "android"))]\n                self.mcp_top_button(ui);',
 )
 
 # Put Sign in on the left, search beside it, and keep the Rustudio logo/name
