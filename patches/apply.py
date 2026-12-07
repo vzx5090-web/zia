@@ -92,7 +92,16 @@ replace_once(
         #[cfg(target_os = "android")]
         {
             self.env_port = Some(settings::DEFAULT_PORT);
+            self.panel_open = false;
         }""",
+)
+
+# The built-in AI Agent uses the localhost tool bridge internally. Keep the
+# standalone MCP configuration UI out of the Android experience.
+replace_once(
+    "src/studio_ribbon.rs",
+    '                // (right to left: the MCP button sits left of Collaborate)\\n                self.mcp_top_button(ui);',
+    '                // The embedded AI Agent uses the local editor bridge; no external MCP button on Android.\\n                #[cfg(not(target_os = "android"))]\\n                self.mcp_top_button(ui);',
 )
 
 # Put Sign in on the left, search beside it, and keep the Rustudio logo/name
@@ -150,48 +159,5 @@ replace_once(
             });
         });""",
 )
-
-# Defer the optional Studio content CDN download briefly after launch. It still
-# downloads in the background and is available normally once the editor is
-# opened, but no longer competes with the first home-screen frames.
-android = read("src/android/mod.rs")
-old = """    if jni::network_available().unwrap_or(true) {
-        rustudio_core::studio_content::spawn_background_install_if_missing();
-    } else {
-        log::warn!("no network yet: Studio content download waits for one");
-        let _ = std::thread::Builder::new().name("studio-content-wait".into()).spawn(|| {
-            for _ in 0..180 {
-                std::thread::sleep(std::time::Duration::from_secs(10));
-                if jni::network_available().unwrap_or(true) {
-                    log::info!("network is up: starting the Studio content download");
-                    rustudio_core::studio_content::spawn_background_install_if_missing();
-                    return;
-                }
-            }
-            log::warn!("network did not return during the Studio content wait");
-        });
-    }"""
-new = """    let studio_content_network = jni::network_available().unwrap_or(true);
-    let _ = std::thread::Builder::new().name("studio-content-startup".into()).spawn(move || {
-        // Let the start page settle before the optional CDN installation begins.
-        std::thread::sleep(std::time::Duration::from_secs(4));
-        if studio_content_network {
-            rustudio_core::studio_content::spawn_background_install_if_missing();
-        } else {
-            log::warn!("no network yet: Studio content download waits for one");
-            for _ in 0..180 {
-                std::thread::sleep(std::time::Duration::from_secs(10));
-                if jni::network_available().unwrap_or(true) {
-                    log::info!("network is up: starting the Studio content download");
-                    rustudio_core::studio_content::spawn_background_install_if_missing();
-                    return;
-                }
-            }
-            log::warn!("network did not return during the Studio content wait");
-        }
-    });"""
-if old not in android:
-    raise SystemExit("src/android/mod.rs: startup content block did not match")
-write("src/android/mod.rs", android.replace(old, new, 1))
 
 print("Rustudio AI patch applied.")
